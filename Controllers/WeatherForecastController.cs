@@ -4,6 +4,7 @@ namespace DemoApi.Controllers
 {
     [ApiController]
     [Route("[controller]")]
+    [ApiExplorerSettings(GroupName = "Product")]
     public class WeatherForecastController : ControllerBase
     {
         private static readonly string[] Summaries =
