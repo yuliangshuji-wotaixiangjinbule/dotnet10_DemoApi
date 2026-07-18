@@ -1,4 +1,5 @@
-﻿using DemoApi.Models.Entity;
+﻿using DemoApi.Common;
+using DemoApi.Models.Entity;
 using DemoApi.Services;
 using Microsoft.AspNetCore.Mvc;
 
@@ -25,10 +26,10 @@ namespace DemoApi.Controllers
         /// <returns>所有活跃用户的列表</returns>
         /// <response code="200">返回用户列表</response>
         [HttpGet]
-        public async Task<IActionResult> GetAll()
+        public async Task<ApiResponse> GetAll()
         {
-            var users = await _userService.GetAllAsync();
-            return Ok(users);
+            IEnumerable<User> users = await _userService.GetAllAsync();
+            return ApiResponse.Ok(users);
         }
 
         /// <summary>
@@ -39,11 +40,11 @@ namespace DemoApi.Controllers
         /// <response code="200">返回请求的用户信息</response>
         /// <response code="404">指定 ID 的用户不存在</response>
         [HttpGet("{id}")]
-        public async Task<IActionResult> GetById(int id)
+        public async Task<ApiResponse> GetById(int id)
         {
-            var user = await _userService.GetByIdAsync(id);
-            if (user == null) return NotFound();
-            return Ok(user);
+            User user = await _userService.GetByIdAsync(id);
+            if (user == null) return ApiResponse.NotFound();
+            return ApiResponse.Ok(user);
         }
 
         /// <summary>
@@ -54,10 +55,10 @@ namespace DemoApi.Controllers
         /// <response code="201">用户创建成功，返回新用户信息</response>
         /// <response code="400">请求参数无效</response>
         [HttpPost]
-        public async Task<IActionResult> Create([FromBody] User user)
+        public async Task<ApiResponse> Create([FromBody] User user)
         {
-            var createdUser = await _userService.CreateAsync(user);
-            return CreatedAtAction(nameof(GetById), new { id = createdUser.Id }, createdUser);
+            User createdUser = await _userService.CreateAsync(user);
+            return ApiResponse.Ok(createdUser);
         }
 
         /// <summary>
@@ -70,12 +71,12 @@ namespace DemoApi.Controllers
         /// <response code="400">ID 不匹配</response>
         /// <response code="404">用户不存在</response>
         [HttpPut("{id}")]
-        public async Task<IActionResult> Update(int id, [FromBody] User user)
+        public async Task<ApiResponse> Update(int id, [FromBody] User user)
         {
-            if (id != user.Id) return BadRequest("ID不匹配");
-            var success = await _userService.UpdateAsync(user);
-            if (!success) return NotFound();
-            return NoContent();
+            if (id != user.Id) return ApiResponse.Error("ID不匹配");
+            bool success = await _userService.UpdateAsync(user);
+            if (!success) return ApiResponse.NotFound();
+            return ApiResponse.InternalError();
         }
 
         /// <summary>
@@ -86,11 +87,11 @@ namespace DemoApi.Controllers
         /// <response code="204">删除成功</response>
         /// <response code="404">用户不存在</response>
         [HttpDelete("{id}")]
-        public async Task<IActionResult> Delete(int id)
+        public async Task<ApiResponse> Delete(int id)
         {
-            var success = await _userService.DeleteAsync(id);
-            if (!success) return NotFound();
-            return NoContent();
+            bool success = await _userService.DeleteAsync(id);
+            if (!success) return ApiResponse.NotFound();
+            return ApiResponse.InternalError();
         }
     }
 }

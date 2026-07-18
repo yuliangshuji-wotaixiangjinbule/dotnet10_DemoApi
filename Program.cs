@@ -39,6 +39,8 @@ namespace DemoApi
             });
 
             builder.Services.AddServices();
+            builder.Services.AddFilters();
+            builder.Services.AddControllersWithFilters();
 
             var app = builder.Build();
 

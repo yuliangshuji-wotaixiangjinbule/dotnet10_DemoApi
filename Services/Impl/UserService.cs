@@ -13,10 +13,18 @@ namespace DemoApi.Services.Impl
 
         public async Task<IEnumerable<User>> GetAllAsync()
         {
-            // 只查询未删除的用户
-            return await _context.User
-                .Where(u => !u.IsDeleted)
-                .ToListAsync();
+            try
+            {
+                // 只查询未删除的用户
+                return await _context.User
+                    .Where(u => !u.IsDeleted)
+                    .ToListAsync();
+            }
+            catch (Exception ex)
+            {
+                return Enumerable.Empty<User>();
+            }
+
         }
 
         public async Task<User?> GetByIdAsync(int id)
@@ -27,13 +35,21 @@ namespace DemoApi.Services.Impl
 
         public async Task<User> CreateAsync(User user)
         {
-            user.CreateTime = DateTime.UtcNow;
-            user.UpdateTime = DateTime.UtcNow;
-            user.IsDeleted = false;
+            try
+            {
+                user.CreateTime = DateTime.UtcNow;
+                user.UpdateTime = DateTime.UtcNow;
+                user.IsDeleted = false;
 
-            _context.User.Add(user);
-            await _context.SaveChangesAsync();
-            return user;
+                _context.User.Add(user);
+                await _context.SaveChangesAsync();
+                return user;
+            }
+            catch (Exception e)
+            {
+                throw new Exception(e.Message);
+            }
+
         }
 
         public async Task<bool> UpdateAsync(User user)
