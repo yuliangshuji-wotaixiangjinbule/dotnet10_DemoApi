@@ -1,7 +1,7 @@
-﻿namespace DemoApi.Models.Common.Exceptions
+namespace DemoApi.Models.Common.Exceptions
 {
     /// <summary>
-    /// 业务异常基类
+    /// 业务异常基类，由全局异常过滤器统一转换为 ApiResponse
     /// </summary>
     public abstract class BusinessException : Exception
     {
@@ -11,7 +11,7 @@
         public ResultCode Code { get; }
 
         /// <summary>
-        /// 额外错误数据
+        /// 额外错误数据（如字段校验明细）
         /// </summary>
         public object? ErrorData { get; }
 
@@ -21,13 +21,12 @@
             ErrorData = errorData;
         }
 
-
         /// <summary>
         /// 参数验证异常（400）
         /// </summary>
-        public class ValidationException : BusinessException
+        public class ParameterValidationException : BusinessException
         {
-            public ValidationException(string message = "参数验证失败", object? errorData = null)
+            public ParameterValidationException(string message = "参数验证失败", object? errorData = null)
                 : base(message, ResultCode.BadRequest, errorData)
             {
             }
@@ -66,21 +65,19 @@
             }
         }
 
-
         /// <summary>
-        /// 业务逻辑异常（400），如余额不足、库存不足等
+        /// 业务逻辑异常（422），如邮箱重复、余额不足等
         /// </summary>
         public class BusinessLogicException : BusinessException
         {
             public BusinessLogicException(string message, object? errorData = null)
-                : base(message, ResultCode.BadRequest, errorData)
+                : base(message, ResultCode.BusinessError, errorData)
             {
             }
         }
 
-
         /// <summary>
-        /// 系统异常（500），通常不需要手动抛出，由全局异常处理器捕获
+        /// 系统异常（500），通常由全局异常过滤器兜底捕获
         /// </summary>
         public class SystemException : BusinessException
         {
@@ -89,9 +86,5 @@
             {
             }
         }
-
     }
-
-
-
 }

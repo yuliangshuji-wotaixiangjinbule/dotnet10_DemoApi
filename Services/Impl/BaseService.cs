@@ -1,0 +1,145 @@
+using DemoApi.Models.Common;
+using DemoApi.Models.Entity;
+using Mapster;
+using Microsoft.EntityFrameworkCore;
+using static DemoApi.Models.Common.Exceptions.BusinessException;
+
+namespace DemoApi.Services.Impl
+{
+    /// <summary>
+    /// 通用 CRUD 服务基类：分页、查询、新增、更新、软删除统一实现，
+    /// 实体与 DTO / VO 的映射由 Mapster 自动完成，子类只需按需重写过滤/排序/校验钩子
+    /// </summary>
+    /// <typeparam name="TEntity">实体类型</typeparam>
+    /// <typeparam name="TVo">返回给前端的视图对象</typeparam>
+    /// <typeparam name="TCreateDto">创建参数</typeparam>
+    /// <typeparam name="TUpdateDto">更新参数</typeparam>
+    /// <typeparam name="TQueryDto">分页查询参数</typeparam>
+    public abstract class BaseService<TEntity, TVo, TCreateDto, TUpdateDto, TQueryDto>
+        : IBaseService<TVo, TCreateDto, TUpdateDto, TQueryDto>
+        where TEntity : BaseEntity
+        where TQueryDto : BasePageQueryDto
+    {
+        /// <summary>
+        /// 数据库上下文
+        /// </summary>
+        protected readonly AppDbContext Context;
+
+        protected BaseService(AppDbContext context)
+        {
+            Context = context;
+        }
+
+        /// <summary>
+        /// 只读查询入口（自动排除软删除数据）
+        /// </summary>
+        protected IQueryable<TEntity> Query => Context.Set<TEntity>().AsNoTracking();
+
+        /// <summary>
+        /// 用于异常提示的实体名称，子类可覆盖（默认“资源”）
+        /// </summary>
+        protected virtual string EntityName => "资源";
+
+        public virtual async Task<PagedResult<TVo>> GetPagedAsync(TQueryDto query)
+        {
+            var source = ApplyFilters(Query, query);
+
+            var total = await source.CountAsync();
+
+            var entities = await ApplyOrder(source)
+                .Skip((query.PageIndex - 1) * query.PageSize)
+                .Take(query.PageSize)
+                .ToListAsync();
+
+            var items = entities.Select(ToVo).ToList();
+
+            return new PagedResult<TVo>(items, total, query.PageIndex, query.PageSize);
+        }
+
+        public virtual async Task<TVo> GetByIdAsync(int id)
+        {
+            var entity = await Query.FirstOrDefaultAsync(e => e.Id == id)
+                ?? throw new NotFoundException($"{EntityName}不存在");
+
+            return ToVo(entity);
+        }
+
+        public virtual async Task<TVo> CreateAsync(TCreateDto dto)
+        {
+            await ValidateCreateAsync(dto);
+
+            var entity = CreateEntity(dto);
+
+            // CreateTime / UpdateTime 由 AppDbContext.SaveChanges 统一赋值
+            Context.Set<TEntity>().Add(entity);
+            await Context.SaveChangesAsync();
+
+            return ToVo(entity);
+        }
+
+        public virtual async Task<TVo> UpdateAsync(int id, TUpdateDto dto)
+        {
+            var entity = await GetTrackedEntityAsync(id);
+
+            await ValidateUpdateAsync(entity, dto);
+
+            ApplyUpdate(entity, dto);
+            await Context.SaveChangesAsync();
+
+            return ToVo(entity);
+        }
+
+        public virtual async Task DeleteAsync(int id)
+        {
+            var entity = await GetTrackedEntityAsync(id);
+
+            // 软删除，保留数据
+            entity.IsDeleted = true;
+            await Context.SaveChangesAsync();
+        }
+
+        /// <summary>
+        /// 附加查询条件（关键字、状态筛选等），默认不过滤
+        /// </summary>
+        protected virtual IQueryable<TEntity> ApplyFilters(IQueryable<TEntity> source, TQueryDto query) => source;
+
+        /// <summary>
+        /// 默认排序（按主键倒序），子类可覆盖
+        /// </summary>
+        protected virtual IQueryable<TEntity> ApplyOrder(IQueryable<TEntity> source) => source.OrderByDescending(e => e.Id);
+
+        /// <summary>
+        /// 新增前校验（如唯一性检查），默认不校验
+        /// </summary>
+        protected virtual Task ValidateCreateAsync(TCreateDto dto) => Task.CompletedTask;
+
+        /// <summary>
+        /// 更新前校验（如唯一性检查），默认不校验
+        /// </summary>
+        protected virtual Task ValidateUpdateAsync(TEntity entity, TUpdateDto dto) => Task.CompletedTask;
+
+        /// <summary>
+        /// 实体转视图对象，默认使用 Mapster 按同名字段映射
+        /// </summary>
+        protected virtual TVo ToVo(TEntity entity) => entity.Adapt<TVo>();
+
+        /// <summary>
+        /// 创建参数转实体，默认使用 Mapster 按同名字段映射
+        /// </summary>
+        protected virtual TEntity CreateEntity(TCreateDto dto) => dto.Adapt<TEntity>()!;
+
+        /// <summary>
+        /// 将更新参数映射到已有实体，默认使用 Mapster 覆盖同名字段
+        /// </summary>
+        protected virtual void ApplyUpdate(TEntity entity, TUpdateDto dto) => dto.Adapt(entity);
+
+        /// <summary>
+        /// 按 ID 查询需要跟踪的实体（用于更新/删除），不存在时抛出异常
+        /// </summary>
+        private async Task<TEntity> GetTrackedEntityAsync(int id)
+        {
+            return await Context.Set<TEntity>().FirstOrDefaultAsync(e => e.Id == id)
+                ?? throw new NotFoundException($"{EntityName}不存在");
+        }
+    }
+}

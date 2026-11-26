@@ -1,71 +1,87 @@
+using DemoApi;
 using DemoApi.Extensions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
-using MySqlConnector;
 using System.Reflection;
 
 namespace DemoApi
 {
     public class Program
     {
-        public static void Main(string[] args)
+        public static async Task Main(string[] args)
         {
             var builder = WebApplication.CreateBuilder(args);
 
-            builder.Services.AddControllers();
-            // 添加 Swagger 生成服务
-            builder.Services.AddSwaggerGen(c =>
+            // Swagger：只保留一个文档，新增控制器无需再改动这里
+            builder.Services.AddSwaggerGen(options =>
             {
-                c.SwaggerDoc("User", new OpenApiInfo { Title = "用户模块", Version = "v1" });
-                c.SwaggerDoc("Product", new OpenApiInfo { Title = "产品模块", Version = "v1" });
+                options.SwaggerDoc("v1", new OpenApiInfo
+                {
+                    Title = "DemoApi CRUD 框架",
+                    Version = "v1",
+                    Description = "通用 CRUD 后端接口示例"
+                });
 
                 // 加载项目的 XML 注释文件
                 var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
                 var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
-                c.IncludeXmlComments(xmlPath);
+                options.IncludeXmlComments(xmlPath, includeControllerXmlComments: true);
             });
 
-            //连接MySQL
-            // dapper使用
-            builder.Services.AddTransient<MySqlConnection>(_ =>
-    new MySqlConnection(builder.Configuration.GetConnectionString("MySQLConnection1")));
-            //EFcore使用
+            // 数据库连接
+            var connectionString = builder.Configuration.GetConnectionString("MySQLConnection1")
+                ?? throw new InvalidOperationException("未配置数据库连接字符串 MySQLConnection1");
+
             builder.Services.AddDbContext<AppDbContext>(options =>
-            {
                 options.UseMySql(
-                    builder.Configuration.GetConnectionString("MySQLConnection1"),
-                    new MySqlServerVersion(new Version(8, 0, 44))
-                    );
-            });
+                    connectionString,
+                    ServerVersion.AutoDetect(connectionString),
+                    mySqlOptions => mySqlOptions.EnableRetryOnFailure()));
 
             builder.Services.AddServices();
             builder.Services.AddFilters();
             builder.Services.AddControllersWithFilters();
+            builder.Services.AddCorsPolicies(builder.Configuration);
+            builder.Services.AddHealthChecks();
 
             var app = builder.Build();
 
             if (app.Environment.IsDevelopment())
             {
-                // 启用 Swagger 中间件
                 app.UseSwagger();
-                app.UseSwaggerUI(c =>
+                app.UseSwaggerUI(options =>
                 {
-                    c.SwaggerEndpoint("/swagger/User/swagger.json", "用户模块");
-                    c.SwaggerEndpoint("/swagger/Product/swagger.json", "产品模块");
+                    options.SwaggerEndpoint("/swagger/v1/swagger.json", "DemoApi v1");
                 });
             }
 
+            // 启动时自动应用数据库迁移（已有库未记录迁移历史时需先重置一次）
+            if (app.Configuration.GetValue<bool>("Database:Migrate"))
+            {
+                using var scope = app.Services.CreateScope();
+                var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                try
+                {
+                    await dbContext.Database.MigrateAsync();
+                }
+                catch (Exception ex)
+                {
+                    app.Logger.LogWarning(ex, "数据库迁移失败，请检查连接字符串、MySQL 服务或迁移历史");
+                }
+            }
+
             app.UseHttpsRedirection();
-            app.UseAuthorization();
+            app.UseCors(ServiceExtensions.DefaultCorsPolicy);
             app.MapControllers();
+            app.MapHealthChecks("/health");
+
             app.Lifetime.ApplicationStarted.Register(() =>
             {
-                // 为每个监听的地址都添加上 /swagger 路径
                 var swaggerUrls = app.Urls.Select(url => $"{url.TrimEnd('/')}/swagger");
-                var message = string.Join(", ", swaggerUrls);
-                Console.WriteLine($" Swagger 文档地址: {message}");
+                Console.WriteLine($" Swagger 文档地址: {string.Join(", ", swaggerUrls)}");
             });
-            app.Run();
+
+            await app.RunAsync();
         }
     }
 }

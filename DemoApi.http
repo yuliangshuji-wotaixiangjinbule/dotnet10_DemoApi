@@ -1,6 +1,38 @@
 @DemoApi_HostAddress = http://localhost:5282
 
-GET {{DemoApi_HostAddress}}/weatherforecast/
+### 分页查询用户（支持 keyword 模糊匹配姓名 / 邮箱）
+GET {{DemoApi_HostAddress}}/api/users?pageIndex=1&pageSize=10&keyword=
 Accept: application/json
 
 ###
+GET {{DemoApi_HostAddress}}/api/users/1
+Accept: application/json
+
+###
+POST {{DemoApi_HostAddress}}/api/users
+Content-Type: application/json
+
+{
+  "name": "张三",
+  "age": 28,
+  "email": "zhangsan@example.com",
+  "gender": 1
+}
+
+###
+PUT {{DemoApi_HostAddress}}/api/users/1
+Content-Type: application/json
+
+{
+  "name": "张三丰",
+  "age": 30,
+  "email": "zhangsan@example.com",
+  "gender": 1
+}
+
+###
+DELETE {{DemoApi_HostAddress}}/api/users/1
+
+###
+GET {{DemoApi_HostAddress}}/health
+Accept: text/plain

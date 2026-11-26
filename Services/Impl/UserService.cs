@@ -1,87 +1,63 @@
-﻿using DemoApi.Models.Entity;
+using DemoApi.Models.DTO;
+using DemoApi.Models.Entity;
+using DemoApi.Models.VO;
 using Microsoft.EntityFrameworkCore;
+using static DemoApi.Models.Common.Exceptions.BusinessException;
+
 namespace DemoApi.Services.Impl
 {
-    public class UserService : IUserService
+    /// <summary>
+    /// 用户服务：只保留用户特有的筛选与校验逻辑，通用 CRUD 由 BaseService 提供
+    /// </summary>
+    public class UserService : BaseService<User, UserVO, UserCreateDto, UserUpdateDto, UserQueryDto>, IUserService
     {
-        private readonly AppDbContext _context;
-
-        public UserService(AppDbContext context)
+        public UserService(AppDbContext context) : base(context)
         {
-            _context = context;
         }
 
-        public async Task<IEnumerable<User>> GetAllAsync()
+        protected override string EntityName => "用户";
+
+        /// <summary>
+        /// 支持按姓名或邮箱模糊匹配
+        /// </summary>
+        protected override IQueryable<User> ApplyFilters(IQueryable<User> source, UserQueryDto query)
         {
-            try
+            if (!string.IsNullOrWhiteSpace(query.Keyword))
             {
-                // 只查询未删除的用户
-                return await _context.User
-                    .Where(u => !u.IsDeleted)
-                    .ToListAsync();
-            }
-            catch (Exception ex)
-            {
-                return Enumerable.Empty<User>();
+                var keyword = query.Keyword.Trim();
+                source = source.Where(u => (u.Name != null && u.Name.Contains(keyword)) ||
+                                           (u.Email != null && u.Email.Contains(keyword)));
             }
 
+            return source;
         }
 
-        public async Task<User?> GetByIdAsync(int id)
+        protected override Task ValidateCreateAsync(UserCreateDto dto)
         {
-            return await _context.User
-                .FirstOrDefaultAsync(u => u.Id == id && !u.IsDeleted);
+            return EnsureEmailAvailableAsync(dto.Email, null);
         }
 
-        public async Task<User> CreateAsync(User user)
+        protected override Task ValidateUpdateAsync(User entity, UserUpdateDto dto)
         {
-            try
+            return EnsureEmailAvailableAsync(dto.Email, entity.Id);
+        }
+
+        /// <summary>
+        /// 校验邮箱是否已被占用（excludeId 用于更新时排除自身）
+        /// </summary>
+        private async Task EnsureEmailAvailableAsync(string email, int? excludeId)
+        {
+            var query = Context.User.Where(u => u.Email == email);
+
+            if (excludeId.HasValue)
             {
-                user.CreateTime = DateTime.UtcNow;
-                user.UpdateTime = DateTime.UtcNow;
-                user.IsDeleted = false;
-
-                _context.User.Add(user);
-                await _context.SaveChangesAsync();
-                return user;
+                query = query.Where(u => u.Id != excludeId.Value);
             }
-            catch (Exception e)
+
+            if (await query.AnyAsync())
             {
-                throw new Exception(e.Message);
+                throw new BusinessLogicException("该邮箱已被使用");
             }
-
-        }
-
-        public async Task<bool> UpdateAsync(User user)
-        {
-            var existingUser = await _context.User
-                .FirstOrDefaultAsync(u => u.Id == user.Id && !u.IsDeleted);
-            if (existingUser == null) return false;
-
-            // 只更新允许修改的字段
-            existingUser.Name = user.Name;
-            existingUser.Age = user.Age;
-            existingUser.Email = user.Email;
-            existingUser.Gender = user.Gender;
-            existingUser.UpdateTime = DateTime.UtcNow;
-
-            await _context.SaveChangesAsync();
-            return true;
-        }
-
-        public async Task<bool> DeleteAsync(int id)
-        {
-            var user = await _context.User
-                .FirstOrDefaultAsync(u => u.Id == id && !u.IsDeleted);
-            if (user == null) return false;
-
-            // 软删除，保留数据
-            user.IsDeleted = true;
-            user.UpdateTime = DateTime.UtcNow;
-            await _context.SaveChangesAsync();
-            return true;
         }
     }
-
 }
-

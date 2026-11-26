@@ -1,14 +1,28 @@
-﻿using DemoApi.Models.Common;
+using System.Text.Json.Serialization;
 
-namespace DemoApi.Common
+namespace DemoApi.Models.Common
 {
+    /// <summary>
+    /// 统一 API 响应体
+    /// </summary>
     public class ApiResponse
     {
+        /// <summary>
+        /// 业务状态码，与 HTTP 状态码保持一致
+        /// </summary>
         public int Code { get; set; }
+
+        /// <summary>
+        /// 提示信息
+        /// </summary>
         public string Message { get; set; } = string.Empty;
+
+        /// <summary>
+        /// 是否成功
+        /// </summary>
         public bool Success => Code == (int)ResultCode.Success;
 
-        // ========== 无数据方法 ==========
+        // ========== 无数据 ==========
         public static ApiResponse Ok(string message = "操作成功")
         {
             return new ApiResponse
@@ -27,43 +41,7 @@ namespace DemoApi.Common
             };
         }
 
-        public static ApiResponse NotFound(string message = "资源不存在")
-        {
-            return new ApiResponse
-            {
-                Code = (int)ResultCode.NotFound,
-                Message = message
-            };
-        }
-
-        public static ApiResponse InternalError(string message = "服务器内部错误，请稍后重试")
-        {
-            return new ApiResponse
-            {
-                Code = (int)ResultCode.InternalServerError,
-                Message = message
-            };
-        }
-
-        public static ApiResponse Unauthorized(string message = "请先登录")
-        {
-            return new ApiResponse
-            {
-                Code = (int)ResultCode.Unauthorized,
-                Message = message
-            };
-        }
-
-        public static ApiResponse Forbidden(string message = "权限不足")
-        {
-            return new ApiResponse
-            {
-                Code = (int)ResultCode.Forbidden,
-                Message = message
-            };
-        }
-
-
+        // ========== 带数据 ==========
         public static ApiResponse<T> Ok<T>(T data, string message = "操作成功")
         {
             return new ApiResponse<T>
@@ -74,7 +52,7 @@ namespace DemoApi.Common
             };
         }
 
-        public static ApiResponse<T> Error<T>(T data, string message, ResultCode code = ResultCode.BadRequest)
+        public static ApiResponse<T> Error<T>(string message, T data, ResultCode code = ResultCode.BadRequest)
         {
             return new ApiResponse<T>
             {
@@ -83,11 +61,30 @@ namespace DemoApi.Common
                 Data = data
             };
         }
+
+        // ========== 常用快捷方法 ==========
+        public static ApiResponse Unauthorized(string message = "请先登录")
+            => Error(message, ResultCode.Unauthorized);
+
+        public static ApiResponse Forbidden(string message = "权限不足")
+            => Error(message, ResultCode.Forbidden);
+
+        public static ApiResponse NotFound(string message = "资源不存在")
+            => Error(message, ResultCode.NotFound);
+
+        public static ApiResponse InternalError(string message = "服务器内部错误，请稍后重试")
+            => Error(message, ResultCode.InternalServerError);
     }
 
-    // ========== 泛型类==========
+    /// <summary>
+    /// 带业务数据的统一响应体
+    /// </summary>
     public class ApiResponse<T> : ApiResponse
     {
+        /// <summary>
+        /// 业务数据，为空时序列化结果中不输出该字段
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public T? Data { get; set; }
     }
 }
