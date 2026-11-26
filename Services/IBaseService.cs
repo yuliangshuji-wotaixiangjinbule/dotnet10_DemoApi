@@ -15,26 +15,26 @@ namespace DemoApi.Services
         /// <summary>
         /// 分页查询（自动过滤已软删除的数据）
         /// </summary>
-        Task<PagedResult<TVo>> GetPagedAsync(TQueryDto query);
+        Task<PagedResult<TVo>> GetPagedAsync(TQueryDto query, CancellationToken cancellationToken = default);
 
         /// <summary>
         /// 根据 ID 查询单条数据，不存在时抛出 NotFoundException
         /// </summary>
-        Task<TVo> GetByIdAsync(int id);
+        Task<TVo> GetByIdAsync(int id, CancellationToken cancellationToken = default);
 
         /// <summary>
         /// 新增
         /// </summary>
-        Task<TVo> CreateAsync(TCreateDto dto);
+        Task<TVo> CreateAsync(TCreateDto dto, CancellationToken cancellationToken = default);
 
         /// <summary>
         /// 更新，数据不存在时抛出 NotFoundException
         /// </summary>
-        Task<TVo> UpdateAsync(int id, TUpdateDto dto);
+        Task<TVo> UpdateAsync(int id, TUpdateDto dto, CancellationToken cancellationToken = default);
 
         /// <summary>
         /// 软删除，数据不存在时抛出 NotFoundException
         /// </summary>
-        Task DeleteAsync(int id);
+        Task DeleteAsync(int id, CancellationToken cancellationToken = default);
     }
 }

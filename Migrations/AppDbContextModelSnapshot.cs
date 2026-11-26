@@ -34,6 +34,10 @@ namespace DemoApi.Migrations
                         .HasColumnType("int")
                         .HasColumnName("Age");
 
+                    b.Property<int?>("CreateBy")
+                        .HasColumnType("int")
+                        .HasColumnName("Create_By");
+
                     b.Property<DateTime?>("CreateTime")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("Create_Time");
@@ -56,11 +60,46 @@ namespace DemoApi.Migrations
                         .HasColumnType("varchar(50)")
                         .HasColumnName("name");
 
+                    b.Property<string>("PasswordHash")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)")
+                        .HasColumnName("Password_Hash");
+
+                    b.Property<DateTime?>("RefreshTokenExpiresAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("Refresh_Token_Expires_At");
+
+                    b.Property<string>("RefreshTokenHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("Refresh_Token_Hash");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasDefaultValue("User")
+                        .HasColumnName("Role");
+
+                    b.Property<int?>("UpdateBy")
+                        .HasColumnType("int")
+                        .HasColumnName("Update_By");
+
                     b.Property<DateTime?>("UpdateTime")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("Update_Time");
 
+                    b.Property<string>("UserName")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)")
+                        .HasColumnName("User_Name");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("UserName")
+                        .IsUnique()
+                        .HasDatabaseName("IX_User_User_Name");
 
                     b.ToTable("User", (string)null);
                 });

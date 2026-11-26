@@ -1,6 +1,8 @@
+using DemoApi.Models.Common;
 using DemoApi.Models.DTO;
 using DemoApi.Models.Entity;
 using DemoApi.Models.VO;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using static DemoApi.Models.Common.Exceptions.BusinessException;
 
@@ -11,53 +13,154 @@ namespace DemoApi.Services.Impl
     /// </summary>
     public class UserService : BaseService<User, UserVO, UserCreateDto, UserUpdateDto, UserQueryDto>, IUserService
     {
-        public UserService(AppDbContext context) : base(context)
+        private readonly IPasswordHasher<User> _passwordHasher;
+
+        public UserService(AppDbContext context, IPasswordHasher<User> passwordHasher) : base(context)
         {
+            _passwordHasher = passwordHasher;
         }
 
         protected override string EntityName => "用户";
 
         /// <summary>
-        /// 支持按姓名或邮箱模糊匹配
+        /// 创建实体时把明文密码转换为哈希，明文不落库；
+        /// 角色固定为普通用户，提权只能走管理员的设置角色接口
+        /// </summary>
+        protected override User CreateEntity(UserCreateDto dto)
+        {
+            var entity = base.CreateEntity(dto);
+            entity.UserName = dto.UserName.Trim();
+            entity.Email = NormalizeEmail(dto.Email);
+            entity.Role = Roles.User;
+            entity.PasswordHash = _passwordHasher.HashPassword(entity, dto.Password);
+            return entity;
+        }
+
+        /// <summary>
+        /// 更新时统一去除首尾空格，空邮箱按 null 存储
+        /// </summary>
+        protected override void ApplyUpdate(User entity, UserUpdateDto dto)
+        {
+            base.ApplyUpdate(entity, dto);
+            entity.UserName = dto.UserName.Trim();
+            entity.Email = NormalizeEmail(dto.Email);
+        }
+
+        /// <summary>
+        /// 支持按用户名、姓名或邮箱模糊匹配
         /// </summary>
         protected override IQueryable<User> ApplyFilters(IQueryable<User> source, UserQueryDto query)
         {
             if (!string.IsNullOrWhiteSpace(query.Keyword))
             {
                 var keyword = query.Keyword.Trim();
-                source = source.Where(u => (u.Name != null && u.Name.Contains(keyword)) ||
+                source = source.Where(u => (u.UserName != null && u.UserName.Contains(keyword)) ||
+                                           (u.Name != null && u.Name.Contains(keyword)) ||
                                            (u.Email != null && u.Email.Contains(keyword)));
             }
 
             return source;
         }
 
-        protected override Task ValidateCreateAsync(UserCreateDto dto)
+        protected override Task ValidateCreateAsync(UserCreateDto dto, CancellationToken cancellationToken)
         {
-            return EnsureEmailAvailableAsync(dto.Email, null);
+            return EnsureUserNameAvailableAsync(dto.UserName, null, cancellationToken);
         }
 
-        protected override Task ValidateUpdateAsync(User entity, UserUpdateDto dto)
+        protected override Task ValidateUpdateAsync(User entity, UserUpdateDto dto, CancellationToken cancellationToken)
         {
-            return EnsureEmailAvailableAsync(dto.Email, entity.Id);
+            return EnsureUserNameAvailableAsync(dto.UserName, entity.Id, cancellationToken);
         }
 
         /// <summary>
-        /// 校验邮箱是否已被占用（excludeId 用于更新时排除自身）
+        /// 软删除用户：禁止删除最后一个管理员，避免系统失去管理能力
         /// </summary>
-        private async Task EnsureEmailAvailableAsync(string email, int? excludeId)
+        public override async Task DeleteAsync(int id, CancellationToken cancellationToken = default)
         {
-            var query = Context.User.Where(u => u.Email == email);
+            var entity = await GetTrackedEntityAsync(id, cancellationToken);
+
+            if (entity.Role == Roles.Admin)
+            {
+                await EnsureNotLastAdminAsync(id, "不能删除最后一个管理员", cancellationToken);
+            }
+
+            entity.IsDeleted = true;
+            await Context.SaveChangesAsync(cancellationToken);
+        }
+
+        public async Task<UserVO> SetRoleAsync(int id, SetUserRoleDto dto, CancellationToken cancellationToken = default)
+        {
+            var entity = await GetTrackedEntityAsync(id, cancellationToken);
+
+            if (entity.Role == dto.Role)
+            {
+                return ToVo(entity);
+            }
+
+            // 管理员降级前必须保证系统里还有其他管理员
+            if (entity.Role == Roles.Admin)
+            {
+                await EnsureNotLastAdminAsync(id, "不能把最后一个管理员降级为普通用户", cancellationToken);
+            }
+
+            entity.Role = dto.Role;
+            await Context.SaveChangesAsync(cancellationToken);
+
+            return ToVo(entity);
+        }
+
+        public async Task ResetPasswordAsync(int id, ResetPasswordDto dto, CancellationToken cancellationToken = default)
+        {
+            var entity = await GetTrackedEntityAsync(id, cancellationToken);
+
+            entity.PasswordHash = _passwordHasher.HashPassword(entity, dto.NewPassword);
+
+            // 重置密码后强制该用户重新登录
+            entity.RefreshTokenHash = null;
+            entity.RefreshTokenExpiresAt = null;
+
+            await Context.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <summary>
+        /// 校验除指定用户外是否还有其他管理员，没有则抛出业务异常
+        /// </summary>
+        private async Task EnsureNotLastAdminAsync(int excludeId, string message, CancellationToken cancellationToken)
+        {
+            var hasOtherAdmin = await Context.User
+                .AnyAsync(u => u.Role == Roles.Admin && u.Id != excludeId, cancellationToken);
+
+            if (!hasOtherAdmin)
+            {
+                throw new BusinessLogicException(message);
+            }
+        }
+
+        /// <summary>
+        /// 校验用户名是否已被占用（excludeId 用于更新时排除自身）
+        /// </summary>
+        private async Task EnsureUserNameAvailableAsync(string userName, int? excludeId, CancellationToken cancellationToken)
+        {
+            var normalized = userName.Trim();
+            var query = Context.User.Where(u => u.UserName == normalized);
 
             if (excludeId.HasValue)
             {
                 query = query.Where(u => u.Id != excludeId.Value);
             }
 
-            if (await query.AnyAsync())
+            if (await query.AnyAsync(cancellationToken))
             {
-                throw new BusinessLogicException("该邮箱已被使用");
+                throw new BusinessLogicException("该用户名已被使用");
             }
+        }
+
+        /// <summary>
+        /// 空字符串统一转为 null，避免出现 "已填写但为空" 的数据
+        /// </summary>
+        private static string? NormalizeEmail(string? email)
+        {
+            return string.IsNullOrWhiteSpace(email) ? null : email.Trim();
         }
     }
 }

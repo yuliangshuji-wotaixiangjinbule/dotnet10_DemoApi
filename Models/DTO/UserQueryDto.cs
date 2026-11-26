@@ -8,7 +8,7 @@ namespace DemoApi.Models.DTO
     public class UserQueryDto : BasePageQueryDto
     {
         /// <summary>
-        /// 关键字，按姓名或邮箱模糊匹配
+        /// 关键字，按用户名、姓名或邮箱模糊匹配
         /// </summary>
         public string? Keyword { get; set; }
     }

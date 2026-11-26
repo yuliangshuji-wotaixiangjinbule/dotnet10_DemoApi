@@ -11,6 +11,11 @@ namespace DemoApi.Models.VO
         public int Id { get; set; }
 
         /// <summary>
+        /// 用户名（登录账号）
+        /// </summary>
+        public string? UserName { get; set; }
+
+        /// <summary>
         /// 姓名
         /// </summary>
         public string? Name { get; set; }
@@ -29,6 +34,11 @@ namespace DemoApi.Models.VO
         /// 性别
         /// </summary>
         public int Gender { get; set; }
+
+        /// <summary>
+        /// 角色（Admin / User）
+        /// </summary>
+        public string Role { get; set; } = string.Empty;
 
         /// <summary>
         /// 创建时间

@@ -24,5 +24,15 @@ namespace DemoApi.Models.Entity
         /// 更新时间（UTC），由 AppDbContext.SaveChanges 统一维护
         /// </summary>
         public DateTime? UpdateTime { get; set; }
+
+        /// <summary>
+        /// 创建人 ID（取自当前登录用户，匿名请求时为空）
+        /// </summary>
+        public int? CreateBy { get; set; }
+
+        /// <summary>
+        /// 最后更新人 ID（取自当前登录用户，匿名请求时为空）
+        /// </summary>
+        public int? UpdateBy { get; set; }
     }
 }

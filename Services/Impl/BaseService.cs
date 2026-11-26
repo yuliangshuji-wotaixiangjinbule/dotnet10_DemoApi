@@ -40,62 +40,62 @@ namespace DemoApi.Services.Impl
         /// </summary>
         protected virtual string EntityName => "资源";
 
-        public virtual async Task<PagedResult<TVo>> GetPagedAsync(TQueryDto query)
+        public virtual async Task<PagedResult<TVo>> GetPagedAsync(TQueryDto query, CancellationToken cancellationToken = default)
         {
             var source = ApplyFilters(Query, query);
 
-            var total = await source.CountAsync();
+            var total = await source.CountAsync(cancellationToken);
 
             var entities = await ApplyOrder(source)
                 .Skip((query.PageIndex - 1) * query.PageSize)
                 .Take(query.PageSize)
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
 
             var items = entities.Select(ToVo).ToList();
 
             return new PagedResult<TVo>(items, total, query.PageIndex, query.PageSize);
         }
 
-        public virtual async Task<TVo> GetByIdAsync(int id)
+        public virtual async Task<TVo> GetByIdAsync(int id, CancellationToken cancellationToken = default)
         {
-            var entity = await Query.FirstOrDefaultAsync(e => e.Id == id)
+            var entity = await Query.FirstOrDefaultAsync(e => e.Id == id, cancellationToken)
                 ?? throw new NotFoundException($"{EntityName}不存在");
 
             return ToVo(entity);
         }
 
-        public virtual async Task<TVo> CreateAsync(TCreateDto dto)
+        public virtual async Task<TVo> CreateAsync(TCreateDto dto, CancellationToken cancellationToken = default)
         {
-            await ValidateCreateAsync(dto);
+            await ValidateCreateAsync(dto, cancellationToken);
 
             var entity = CreateEntity(dto);
 
             // CreateTime / UpdateTime 由 AppDbContext.SaveChanges 统一赋值
             Context.Set<TEntity>().Add(entity);
-            await Context.SaveChangesAsync();
+            await Context.SaveChangesAsync(cancellationToken);
 
             return ToVo(entity);
         }
 
-        public virtual async Task<TVo> UpdateAsync(int id, TUpdateDto dto)
+        public virtual async Task<TVo> UpdateAsync(int id, TUpdateDto dto, CancellationToken cancellationToken = default)
         {
-            var entity = await GetTrackedEntityAsync(id);
+            var entity = await GetTrackedEntityAsync(id, cancellationToken);
 
-            await ValidateUpdateAsync(entity, dto);
+            await ValidateUpdateAsync(entity, dto, cancellationToken);
 
             ApplyUpdate(entity, dto);
-            await Context.SaveChangesAsync();
+            await Context.SaveChangesAsync(cancellationToken);
 
             return ToVo(entity);
         }
 
-        public virtual async Task DeleteAsync(int id)
+        public virtual async Task DeleteAsync(int id, CancellationToken cancellationToken = default)
         {
-            var entity = await GetTrackedEntityAsync(id);
+            var entity = await GetTrackedEntityAsync(id, cancellationToken);
 
             // 软删除，保留数据
             entity.IsDeleted = true;
-            await Context.SaveChangesAsync();
+            await Context.SaveChangesAsync(cancellationToken);
         }
 
         /// <summary>
@@ -111,12 +111,12 @@ namespace DemoApi.Services.Impl
         /// <summary>
         /// 新增前校验（如唯一性检查），默认不校验
         /// </summary>
-        protected virtual Task ValidateCreateAsync(TCreateDto dto) => Task.CompletedTask;
+        protected virtual Task ValidateCreateAsync(TCreateDto dto, CancellationToken cancellationToken) => Task.CompletedTask;
 
         /// <summary>
         /// 更新前校验（如唯一性检查），默认不校验
         /// </summary>
-        protected virtual Task ValidateUpdateAsync(TEntity entity, TUpdateDto dto) => Task.CompletedTask;
+        protected virtual Task ValidateUpdateAsync(TEntity entity, TUpdateDto dto, CancellationToken cancellationToken) => Task.CompletedTask;
 
         /// <summary>
         /// 实体转视图对象，默认使用 Mapster 按同名字段映射
@@ -136,9 +136,9 @@ namespace DemoApi.Services.Impl
         /// <summary>
         /// 按 ID 查询需要跟踪的实体（用于更新/删除），不存在时抛出异常
         /// </summary>
-        private async Task<TEntity> GetTrackedEntityAsync(int id)
+        protected async Task<TEntity> GetTrackedEntityAsync(int id, CancellationToken cancellationToken)
         {
-            return await Context.Set<TEntity>().FirstOrDefaultAsync(e => e.Id == id)
+            return await Context.Set<TEntity>().FirstOrDefaultAsync(e => e.Id == id, cancellationToken)
                 ?? throw new NotFoundException($"{EntityName}不存在");
         }
     }

@@ -8,6 +8,13 @@ namespace DemoApi.Models.DTO
     public class UserUpdateDto
     {
         /// <summary>
+        /// 用户名（登录账号，唯一）
+        /// </summary>
+        [Required(ErrorMessage = "用户名不能为空")]
+        [StringLength(50, MinimumLength = 2, ErrorMessage = "用户名长度必须在 2~50 之间")]
+        public string UserName { get; set; } = string.Empty;
+
+        /// <summary>
         /// 姓名
         /// </summary>
         [Required(ErrorMessage = "姓名不能为空")]
@@ -21,12 +28,11 @@ namespace DemoApi.Models.DTO
         public int Age { get; set; }
 
         /// <summary>
-        /// 邮箱
+        /// 邮箱（选填，仅作联系方式，不作为登录账号）
         /// </summary>
-        [Required(ErrorMessage = "邮箱不能为空")]
         [EmailAddress(ErrorMessage = "邮箱格式不正确")]
         [StringLength(100, ErrorMessage = "邮箱长度不能超过 100 个字符")]
-        public string Email { get; set; } = string.Empty;
+        public string? Email { get; set; }
 
         /// <summary>
         /// 性别：0-未知，1-男，2-女

@@ -1,9 +1,11 @@
 using DemoApi.Filters;
 using DemoApi.Models.Common;
+using DemoApi.Models.Entity;
 using DemoApi.Models.Mapping;
 using DemoApi.Services;
 using DemoApi.Services.Impl;
 using Mapster;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 
 namespace DemoApi.Extensions
@@ -22,6 +24,17 @@ namespace DemoApi.Extensions
         {
             // 注册全局对象映射配置，实体与 DTO / VO 的转换由 Mapster 完成
             TypeAdapterConfig.GlobalSettings.Apply(new MappingConfig());
+
+            // 当前用户上下文：从 HttpContext.User 的 JWT Claims 读取登录用户
+            services.AddHttpContextAccessor();
+            services.AddScoped<ICurrentUserService, CurrentUserService>();
+
+            // 密码哈希（PBKDF2）
+            services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
+
+            // 令牌与认证
+            services.AddScoped<ITokenService, TokenService>();
+            services.AddScoped<IAuthService, AuthService>();
 
             services.AddScoped<IUserService, UserService>();
 

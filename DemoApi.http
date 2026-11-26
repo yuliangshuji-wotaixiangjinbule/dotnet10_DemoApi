@@ -1,38 +1,84 @@
 @DemoApi_HostAddress = http://localhost:5282
+@Token = 请先调用登录接口，把返回的 accessToken 粘贴到这里
 
-### 分页查询用户（支持 keyword 模糊匹配姓名 / 邮箱）
-GET {{DemoApi_HostAddress}}/api/users?pageIndex=1&pageSize=10&keyword=
-Accept: application/json
-
-###
-GET {{DemoApi_HostAddress}}/api/users/1
-Accept: application/json
-
-###
-POST {{DemoApi_HostAddress}}/api/users
+### 注册并登录（匿名，用于创建第一个账号）
+POST {{DemoApi_HostAddress}}/api/auth/register
 Content-Type: application/json
 
 {
+  "userName": "admin",
+  "name": "管理员",
+  "age": 30,
+  "email": "admin@example.com",
+  "gender": 1,
+  "password": "Admin@123456"
+}
+
+### 登录（匿名）
+POST {{DemoApi_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "userName": "admin",
+  "password": "Admin@123456"
+}
+
+### 刷新令牌（匿名，refreshToken 取自登录返回）
+POST {{DemoApi_HostAddress}}/api/auth/refresh
+Content-Type: application/json
+
+{
+  "refreshToken": "粘贴登录返回的 refreshToken"
+}
+
+### 当前登录用户（需登录）
+GET {{DemoApi_HostAddress}}/api/auth/me
+Authorization: Bearer {{Token}}
+
+### 退出登录（需登录）
+POST {{DemoApi_HostAddress}}/api/auth/logout
+Authorization: Bearer {{Token}}
+
+### 分页查询用户（需登录，支持 keyword 模糊匹配姓名 / 邮箱）
+GET {{DemoApi_HostAddress}}/api/users?pageIndex=1&pageSize=10&keyword=
+Authorization: Bearer {{Token}}
+Accept: application/json
+
+### 用户详情（需登录）
+GET {{DemoApi_HostAddress}}/api/users/1
+Authorization: Bearer {{Token}}
+
+### 新增用户（需登录）
+POST {{DemoApi_HostAddress}}/api/users
+Authorization: Bearer {{Token}}
+Content-Type: application/json
+
+{
+  "userName": "zhangsan",
   "name": "张三",
   "age": 28,
   "email": "zhangsan@example.com",
-  "gender": 1
+  "gender": 1,
+  "password": "Zhang@123456"
 }
 
-###
+### 更新用户（需登录）
 PUT {{DemoApi_HostAddress}}/api/users/1
+Authorization: Bearer {{Token}}
 Content-Type: application/json
 
 {
+  "userName": "zhangsan",
   "name": "张三丰",
   "age": 30,
   "email": "zhangsan@example.com",
   "gender": 1
 }
 
-###
+### 删除用户（需登录）
 DELETE {{DemoApi_HostAddress}}/api/users/1
+Authorization: Bearer {{Token}}
 
-###
+### 健康检查（匿名）
 GET {{DemoApi_HostAddress}}/health
 Accept: text/plain

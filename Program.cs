@@ -26,6 +26,20 @@ namespace DemoApi
                 var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
                 var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
                 options.IncludeXmlComments(xmlPath, includeControllerXmlComments: true);
+
+                // Swagger 安全方案：在 UI 中填入登录返回的 accessToken 即可调试受保护接口
+                options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+                {
+                    Type = SecuritySchemeType.Http,
+                    Scheme = "bearer",
+                    BearerFormat = "JWT",
+                    In = ParameterLocation.Header,
+                    Description = "填入登录接口返回的 accessToken，无需手动添加 Bearer 前缀"
+                });
+                options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
+                {
+                    [new OpenApiSecuritySchemeReference("Bearer", document, null)] = []
+                });
             });
 
             // 数据库连接
@@ -42,6 +56,8 @@ namespace DemoApi
             builder.Services.AddFilters();
             builder.Services.AddControllersWithFilters();
             builder.Services.AddCorsPolicies(builder.Configuration);
+            builder.Services.AddJwtAuthentication(builder.Configuration);
+            builder.Services.AddDefaultAuthorization();
             builder.Services.AddHealthChecks();
 
             var app = builder.Build();
@@ -70,10 +86,16 @@ namespace DemoApi
                 }
             }
 
+            // 初始化管理员账号（幂等，配置 AdminSeed:Enabled 控制）
+            await app.SeedAdminAsync();
+
             app.UseHttpsRedirection();
             app.UseCors(ServiceExtensions.DefaultCorsPolicy);
+            app.UseAuthentication();
+            app.UseAuthorization();
             app.MapControllers();
-            app.MapHealthChecks("/health");
+            // 健康检查无需登录
+            app.MapHealthChecks("/health").AllowAnonymous();
 
             app.Lifetime.ApplicationStarted.Register(() =>
             {
