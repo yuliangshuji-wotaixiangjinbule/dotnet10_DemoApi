@@ -89,6 +89,8 @@ namespace DemoApi
                 {
                     options.SwaggerEndpoint("/swagger/auth/swagger.json", "认证模块");
                     options.SwaggerEndpoint("/swagger/users/swagger.json", "用户模块");
+                    // 授权信息存入浏览器本地存储：刷新页面、切换模块文档都不丢失，无需反复粘贴令牌
+                    options.EnablePersistAuthorization();
                 });
             }
 
