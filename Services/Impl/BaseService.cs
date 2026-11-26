@@ -1,3 +1,5 @@
+using System.Linq.Expressions;
+using System.Reflection;
 using DemoApi.Models.Common;
 using DemoApi.Models.Entity;
 using Mapster;
@@ -46,7 +48,7 @@ namespace DemoApi.Services.Impl
 
             var total = await source.CountAsync(cancellationToken);
 
-            var entities = await ApplyOrder(source)
+            var entities = await ApplyOrder(source, query)
                 .Skip((query.PageIndex - 1) * query.PageSize)
                 .Take(query.PageSize)
                 .ToListAsync(cancellationToken);
@@ -83,6 +85,13 @@ namespace DemoApi.Services.Impl
 
             await ValidateUpdateAsync(entity, dto, cancellationToken);
 
+            // 客户端回传了版本号：用其作为并发比对的原始值，
+            // 与数据库当前版本不一致时 SaveChanges 抛出并发异常（由全局过滤器转 409）
+            if (dto is IVersionedUpdateDto versioned && versioned.Version.HasValue)
+            {
+                Context.Entry(entity).Property(nameof(BaseEntity.Version)).OriginalValue = versioned.Version.Value;
+            }
+
             ApplyUpdate(entity, dto);
             await Context.SaveChangesAsync(cancellationToken);
 
@@ -93,8 +102,75 @@ namespace DemoApi.Services.Impl
         {
             var entity = await GetTrackedEntityAsync(id, cancellationToken);
 
+            await ValidateDeleteAsync(new[] { entity }, cancellationToken);
+
             // 软删除，保留数据
             entity.IsDeleted = true;
+            await Context.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <summary>
+        /// 单次批量操作的最大条数
+        /// </summary>
+        protected const int MaxBatchSize = 500;
+
+        public virtual async Task<IReadOnlyList<TVo>> CreateManyAsync(IReadOnlyList<TCreateDto> dtos, CancellationToken cancellationToken = default)
+        {
+            if (dtos.Count == 0 || dtos.Count > MaxBatchSize)
+            {
+                throw new ParameterValidationException($"批量新增条数必须在 1~{MaxBatchSize} 之间");
+            }
+
+            var entities = new List<TEntity>(dtos.Count);
+            foreach (var dto in dtos)
+            {
+                await ValidateCreateAsync(dto, cancellationToken);
+                entities.Add(CreateEntity(dto));
+            }
+
+            // 单次 SaveChanges：任一条失败（如唯一索引冲突）整批回滚
+            Context.Set<TEntity>().AddRange(entities);
+            await Context.SaveChangesAsync(cancellationToken);
+
+            return entities.Select(ToVo).ToList();
+        }
+
+        public virtual async Task<int> DeleteManyAsync(IReadOnlyList<int> ids, CancellationToken cancellationToken = default)
+        {
+            if (ids.Count == 0 || ids.Count > MaxBatchSize)
+            {
+                throw new ParameterValidationException($"批量删除条数必须在 1~{MaxBatchSize} 之间");
+            }
+
+            var distinctIds = ids.Distinct().ToList();
+            var entities = await Context.Set<TEntity>()
+                .Where(e => distinctIds.Contains(e.Id))
+                .ToListAsync(cancellationToken);
+
+            await ValidateDeleteAsync(entities, cancellationToken);
+
+            foreach (var entity in entities)
+            {
+                entity.IsDeleted = true;
+            }
+
+            await Context.SaveChangesAsync(cancellationToken);
+            return entities.Count;
+        }
+
+        public virtual async Task RestoreAsync(int id, CancellationToken cancellationToken = default)
+        {
+            // 恢复需要绕过软删除全局过滤器
+            var entity = await Context.Set<TEntity>().IgnoreQueryFilters()
+                .FirstOrDefaultAsync(e => e.Id == id, cancellationToken)
+                ?? throw new NotFoundException($"{EntityName}不存在");
+
+            if (!entity.IsDeleted)
+            {
+                throw new BusinessLogicException($"{EntityName}未被删除，无需恢复");
+            }
+
+            entity.IsDeleted = false;
             await Context.SaveChangesAsync(cancellationToken);
         }
 
@@ -104,9 +180,39 @@ namespace DemoApi.Services.Impl
         protected virtual IQueryable<TEntity> ApplyFilters(IQueryable<TEntity> source, TQueryDto query) => source;
 
         /// <summary>
-        /// 默认排序（按主键倒序），子类可覆盖
+        /// 允许前端排序的字段白名单（实体属性名，忽略大小写），子类可覆盖扩展
         /// </summary>
-        protected virtual IQueryable<TEntity> ApplyOrder(IQueryable<TEntity> source) => source.OrderByDescending(e => e.Id);
+        protected virtual IReadOnlyList<string> AllowedSortFields { get; } =
+            new[] { nameof(BaseEntity.Id), nameof(BaseEntity.CreateTime), nameof(BaseEntity.UpdateTime) };
+
+        /// <summary>
+        /// 排序：指定了 SortField 时按白名单动态构建（防任意字段探测/注入），否则按主键倒序
+        /// </summary>
+        protected virtual IQueryable<TEntity> ApplyOrder(IQueryable<TEntity> source, TQueryDto query)
+        {
+            if (string.IsNullOrWhiteSpace(query.SortField))
+            {
+                return source.OrderByDescending(e => e.Id);
+            }
+
+            var property = typeof(TEntity).GetProperty(
+                query.SortField.Trim(),
+                BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+
+            if (property is null ||
+                !AllowedSortFields.Contains(property.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                throw new ParameterValidationException($"不支持的排序字段：{query.SortField}，可选：{string.Join(", ", AllowedSortFields)}");
+            }
+
+            var parameter = Expression.Parameter(typeof(TEntity), "e");
+            var body = Expression.Convert(Expression.Property(parameter, property), typeof(object));
+            var selector = Expression.Lambda<Func<TEntity, object>>(body, parameter);
+
+            return string.Equals(query.SortOrder, "asc", StringComparison.OrdinalIgnoreCase)
+                ? source.OrderBy(selector)
+                : source.OrderByDescending(selector);
+        }
 
         /// <summary>
         /// 新增前校验（如唯一性检查），默认不校验
@@ -117,6 +223,11 @@ namespace DemoApi.Services.Impl
         /// 更新前校验（如唯一性检查），默认不校验
         /// </summary>
         protected virtual Task ValidateUpdateAsync(TEntity entity, TUpdateDto dto, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        /// <summary>
+        /// 删除前校验（单个与批量删除共用，集合级钩子便于做"不能删光某类数据"之类的约束），默认不校验
+        /// </summary>
+        protected virtual Task ValidateDeleteAsync(IReadOnlyList<TEntity> entities, CancellationToken cancellationToken) => Task.CompletedTask;
 
         /// <summary>
         /// 实体转视图对象，默认使用 Mapster 按同名字段映射

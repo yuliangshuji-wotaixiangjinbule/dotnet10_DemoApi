@@ -18,5 +18,17 @@ namespace DemoApi.Models.Common
         /// </summary>
         [Range(1, 100, ErrorMessage = "每页数量必须在 1~100 之间")]
         public int PageSize { get; set; } = 10;
+
+        /// <summary>
+        /// 排序字段（选填，必须在服务声明的白名单内，默认按 Id 倒序）
+        /// </summary>
+        [StringLength(50, ErrorMessage = "排序字段名过长")]
+        public string? SortField { get; set; }
+
+        /// <summary>
+        /// 排序方向：asc-升序，desc-降序（默认）
+        /// </summary>
+        [RegularExpression("^(asc|desc)$", ErrorMessage = "排序方向只能为 asc 或 desc")]
+        public string? SortOrder { get; set; }
     }
 }

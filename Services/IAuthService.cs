@@ -29,8 +29,8 @@ namespace DemoApi.Services
         Task<TokenVO> ChangePasswordAsync(int userId, ChangePasswordDto dto, CancellationToken cancellationToken = default);
 
         /// <summary>
-        /// 退出登录，清空服务端保存的刷新令牌
+        /// 退出登录：吊销当前会话的刷新令牌；无法识别会话时吊销该用户全部会话
         /// </summary>
-        Task LogoutAsync(int userId, CancellationToken cancellationToken = default);
+        Task LogoutAsync(int userId, int? sessionId, CancellationToken cancellationToken = default);
     }
 }

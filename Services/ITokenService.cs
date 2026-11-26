@@ -15,9 +15,9 @@ namespace DemoApi.Services
     public interface ITokenService
     {
         /// <summary>
-        /// 为指定用户签发访问令牌
+        /// 为指定用户签发访问令牌（携带会话 ID，用于按会话退出登录）
         /// </summary>
-        AccessTokenResult CreateAccessToken(User user);
+        AccessTokenResult CreateAccessToken(User user, int sessionId);
 
         /// <summary>
         /// 生成随机刷新令牌（原始值只返回给客户端一次）

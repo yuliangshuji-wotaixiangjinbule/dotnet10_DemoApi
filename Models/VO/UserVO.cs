@@ -49,5 +49,10 @@ namespace DemoApi.Models.VO
         /// 更新时间
         /// </summary>
         public DateTime? UpdateTime { get; set; }
+
+        /// <summary>
+        /// 乐观并发版本号，更新时原样回传可检测并发冲突
+        /// </summary>
+        public uint Version { get; set; }
     }
 }

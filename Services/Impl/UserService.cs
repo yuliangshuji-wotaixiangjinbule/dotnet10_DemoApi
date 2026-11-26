@@ -23,6 +23,12 @@ namespace DemoApi.Services.Impl
         protected override string EntityName => "用户";
 
         /// <summary>
+        /// 用户列表允许的排序字段（含基类的 Id / CreateTime / UpdateTime）
+        /// </summary>
+        protected override IReadOnlyList<string> AllowedSortFields { get; } =
+            new[] { nameof(User.Id), nameof(User.CreateTime), nameof(User.UpdateTime), nameof(User.UserName), nameof(User.Name), nameof(User.Age) };
+
+        /// <summary>
         /// 创建实体时把明文密码转换为哈希，明文不落库；
         /// 角色固定为普通用户，提权只能走管理员的设置角色接口
         /// </summary>
@@ -73,19 +79,24 @@ namespace DemoApi.Services.Impl
         }
 
         /// <summary>
-        /// 软删除用户：禁止删除最后一个管理员，避免系统失去管理能力
+        /// 删除前校验（单个/批量共用）：不允许把管理员删光，避免系统失去管理能力
         /// </summary>
-        public override async Task DeleteAsync(int id, CancellationToken cancellationToken = default)
+        protected override async Task ValidateDeleteAsync(IReadOnlyList<User> entities, CancellationToken cancellationToken)
         {
-            var entity = await GetTrackedEntityAsync(id, cancellationToken);
+            var adminIds = entities.Where(u => u.Role == Roles.Admin).Select(u => u.Id).ToList();
 
-            if (entity.Role == Roles.Admin)
+            if (adminIds.Count == 0)
             {
-                await EnsureNotLastAdminAsync(id, "不能删除最后一个管理员", cancellationToken);
+                return;
             }
 
-            entity.IsDeleted = true;
-            await Context.SaveChangesAsync(cancellationToken);
+            var hasOtherAdmin = await Context.User
+                .AnyAsync(u => u.Role == Roles.Admin && !adminIds.Contains(u.Id), cancellationToken);
+
+            if (!hasOtherAdmin)
+            {
+                throw new BusinessLogicException("不能删除全部管理员，系统至少需要保留一个管理员");
+            }
         }
 
         public async Task<UserVO> SetRoleAsync(int id, SetUserRoleDto dto, CancellationToken cancellationToken = default)
@@ -115,9 +126,13 @@ namespace DemoApi.Services.Impl
 
             entity.PasswordHash = _passwordHasher.HashPassword(entity, dto.NewPassword);
 
-            // 重置密码后强制该用户重新登录
-            entity.RefreshTokenHash = null;
-            entity.RefreshTokenExpiresAt = null;
+            // 吊销该用户全部刷新令牌会话，强制所有设备重新登录
+            var now = DateTime.UtcNow;
+            await Context.UserRefreshToken
+                .Where(s => s.UserId == id && s.RevokedAt == null)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(x => x.RevokedAt, now)
+                    .SetProperty(x => x.RevokedReason, UserRefreshToken.ReasonPasswordReset), cancellationToken);
 
             await Context.SaveChangesAsync(cancellationToken);
         }

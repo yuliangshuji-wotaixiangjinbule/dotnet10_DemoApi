@@ -36,5 +36,20 @@ namespace DemoApi.Services
         /// 软删除，数据不存在时抛出 NotFoundException
         /// </summary>
         Task DeleteAsync(int id, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 批量新增（单次 SaveChanges，全部成功或全部失败）
+        /// </summary>
+        Task<IReadOnlyList<TVo>> CreateManyAsync(IReadOnlyList<TCreateDto> dtos, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 批量软删除，返回实际删除条数（不存在的 ID 自动跳过）
+        /// </summary>
+        Task<int> DeleteManyAsync(IReadOnlyList<int> ids, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 恢复已软删除的数据，未删除或不存在时抛出业务异常
+        /// </summary>
+        Task RestoreAsync(int id, CancellationToken cancellationToken = default);
     }
 }

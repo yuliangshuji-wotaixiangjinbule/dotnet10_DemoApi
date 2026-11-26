@@ -100,6 +100,7 @@ namespace DemoApi.Extensions
 
             httpContext.Response.StatusCode = statusCode;
             httpContext.Response.ContentType = "application/json; charset=utf-8";
+            response.TraceId ??= httpContext.TraceIdentifier;
             await httpContext.Response.WriteAsync(JsonSerializer.Serialize(response, ResponseJsonOptions));
         }
     }

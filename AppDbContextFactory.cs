@@ -16,11 +16,16 @@ namespace DemoApi
                 .SetBasePath(Directory.GetCurrentDirectory())
                 .AddJsonFile("appsettings.json", optional: true)
                 .AddJsonFile("appsettings.Development.json", optional: true)
+                .AddUserSecrets<AppDbContextFactory>(optional: true)
                 .AddEnvironmentVariables()
                 .Build();
 
-            var connectionString = configuration.GetConnectionString("MySQLConnection1")
-                ?? throw new InvalidOperationException("未配置数据库连接字符串 MySQLConnection1");
+            var connectionString = configuration.GetConnectionString("MySQLConnection1");
+
+            if (string.IsNullOrWhiteSpace(connectionString))
+            {
+                throw new InvalidOperationException("未配置数据库连接字符串 MySQLConnection1（开发环境用 user-secrets，生产用环境变量）");
+            }
 
             var optionsBuilder = new DbContextOptionsBuilder<AppDbContext>();
             optionsBuilder.UseMySql(connectionString, new MySqlServerVersion(new Version(8, 0, 0)));

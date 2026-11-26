@@ -14,7 +14,8 @@ namespace DemoApi.Models.Mapping
         public void Register(TypeAdapterConfig config)
         {
             config.NewConfig<UserCreateDto, User>();
-            config.NewConfig<UserUpdateDto, User>();
+            // Version 由服务端并发机制维护，禁止从更新参数直接映射覆盖
+            config.NewConfig<UserUpdateDto, User>().Ignore(dest => dest.Version);
             config.NewConfig<User, UserVO>();
         }
     }

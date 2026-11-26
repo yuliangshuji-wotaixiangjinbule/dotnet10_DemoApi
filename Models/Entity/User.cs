@@ -42,15 +42,5 @@ namespace DemoApi.Models.Entity
         /// 密码哈希（PBKDF2），仅用于认证，禁止返回给前端
         /// </summary>
         public string? PasswordHash { get; set; }
-
-        /// <summary>
-        /// 刷新令牌哈希（SHA256），不保存原始令牌
-        /// </summary>
-        public string? RefreshTokenHash { get; set; }
-
-        /// <summary>
-        /// 刷新令牌过期时间（UTC）
-        /// </summary>
-        public DateTime? RefreshTokenExpiresAt { get; set; }
     }
 }

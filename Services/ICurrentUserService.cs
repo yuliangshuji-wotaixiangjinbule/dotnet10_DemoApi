@@ -17,6 +17,11 @@ namespace DemoApi.Services
         int? UserId { get; }
 
         /// <summary>
+        /// 当前会话 ID（accessToken 的 sid claim），未登录或旧令牌无该 claim 时为 null
+        /// </summary>
+        int? SessionId { get; }
+
+        /// <summary>
         /// 当前登录用户邮箱，未登录或未填写时为 null
         /// </summary>
         string? Email { get; }

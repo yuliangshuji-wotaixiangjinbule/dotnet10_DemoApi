@@ -22,6 +22,12 @@ namespace DemoApi.Models.Common
         /// </summary>
         public bool Success => Code == (int)ResultCode.Success;
 
+        /// <summary>
+        /// 请求追踪 ID（与日志中的 RequestId 对应，便于排错），由框架统一填充
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? TraceId { get; set; }
+
         // ========== 无数据 ==========
         public static ApiResponse Ok(string message = "操作成功")
         {
@@ -82,9 +88,9 @@ namespace DemoApi.Models.Common
     public class ApiResponse<T> : ApiResponse
     {
         /// <summary>
-        /// 业务数据，为空时序列化结果中不输出该字段
+        /// 业务数据；为 null 时不输出该字段（由 MVC 全局 DefaultIgnoreCondition 控制，
+        /// 值类型如 int/bool 恒序列化，避免属性级 WhenWritingNull 对值类型抛异常）
         /// </summary>
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public T? Data { get; set; }
     }
 }

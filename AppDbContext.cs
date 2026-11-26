@@ -22,9 +22,21 @@ namespace DemoApi
 
         public DbSet<User> User { get; set; } = null!;
 
+        public DbSet<UserRefreshToken> UserRefreshToken { get; set; } = null!;
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+
+            // 自动发现并注册所有 BaseEntity 子类：新增实体无需再声明 DbSet 属性，
+            // 通过 Context.Set<TEntity>() 访问；表名列名默认取类名/属性名，可在下方按需覆盖
+            var entityTypes = typeof(AppDbContext).Assembly.GetTypes()
+                .Where(t => t.IsClass && !t.IsAbstract && typeof(BaseEntity).IsAssignableFrom(t));
+
+            foreach (var entityType in entityTypes)
+            {
+                modelBuilder.Entity(entityType);
+            }
 
             modelBuilder.Entity<User>(entity =>
             {
@@ -45,8 +57,25 @@ namespace DemoApi
 
                 // 认证相关字段
                 entity.Property(u => u.PasswordHash).HasColumnName("Password_Hash").HasMaxLength(200);
-                entity.Property(u => u.RefreshTokenHash).HasColumnName("Refresh_Token_Hash").HasMaxLength(64);
-                entity.Property(u => u.RefreshTokenExpiresAt).HasColumnName("Refresh_Token_Expires_At");
+            });
+
+            // 刷新令牌会话表：一次登录/刷新一条记录，支持多设备与按会话吊销
+            modelBuilder.Entity<UserRefreshToken>(entity =>
+            {
+                entity.ToTable("User_Refresh_Token");
+                entity.HasKey(t => t.Id);
+                entity.Property(t => t.Id).ValueGeneratedOnAdd();
+                entity.Property(t => t.UserId).HasColumnName("User_Id");
+                entity.Property(t => t.TokenHash).HasColumnName("Token_Hash").HasMaxLength(64).IsRequired();
+                entity.Property(t => t.CreatedAt).HasColumnName("Created_At");
+                entity.Property(t => t.ExpiresAt).HasColumnName("Expires_At");
+                entity.Property(t => t.RevokedAt).HasColumnName("Revoked_At");
+                entity.Property(t => t.RevokedReason).HasColumnName("Revoked_Reason").HasMaxLength(20);
+
+                entity.HasIndex(t => t.TokenHash).IsUnique().HasDatabaseName("IX_User_Refresh_Token_Token_Hash");
+                entity.HasIndex(t => t.UserId).HasDatabaseName("IX_User_Refresh_Token_User_Id");
+
+                entity.HasOne<User>().WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
             });
 
             // 所有继承 BaseEntity 的实体统一配置主键、软删除列与全局过滤
@@ -66,6 +95,9 @@ namespace DemoApi
                 builder.Property(nameof(BaseEntity.UpdateTime))!.HasColumnName("Update_Time");
                 builder.Property(nameof(BaseEntity.CreateBy))!.HasColumnName("Create_By");
                 builder.Property(nameof(BaseEntity.UpdateBy))!.HasColumnName("Update_By");
+
+                // 乐观并发令牌：UPDATE 的 WHERE 会带上读取时的版本号，不匹配则抛 DbUpdateConcurrencyException
+                builder.Property(nameof(BaseEntity.Version))!.HasColumnName("Version").IsConcurrencyToken();
 
                 // 全局软删除过滤：所有查询自动排除已删除数据，
                 // 需要查询已删除数据时显式调用 IgnoreQueryFilters()
@@ -109,6 +141,8 @@ namespace DemoApi
                         {
                             entry.Entity.UpdateBy = currentUserId;
                         }
+                        // 版本号自增：EF 用原始值做 WHERE 条件、用新值更新，实现乐观并发
+                        entry.Entity.Version++;
                         break;
                 }
             }

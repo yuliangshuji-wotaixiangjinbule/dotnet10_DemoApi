@@ -2,6 +2,7 @@ using DemoApi;
 using DemoApi.Extensions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
+using Serilog;
 using System.Reflection;
 
 namespace DemoApi
@@ -12,14 +13,27 @@ namespace DemoApi
         {
             var builder = WebApplication.CreateBuilder(args);
 
-            // Swagger：只保留一个文档，新增控制器无需再改动这里
+            // Serilog 结构化日志：控制台 + 按天滚动文件，配置见 appsettings 的 Serilog 节点
+            builder.Host.UseSerilog((context, services, configuration) => configuration
+                .ReadFrom.Configuration(context.Configuration)
+                .ReadFrom.Services(services)
+                .Enrich.FromLogContext());
+
+            // Swagger：按模块拆分文档。新增控制器时需在此登记文档，并在控制器上标注 [ApiExplorerSettings(GroupName = "...")]
             builder.Services.AddSwaggerGen(options =>
             {
-                options.SwaggerDoc("v1", new OpenApiInfo
+                options.SwaggerDoc("auth", new OpenApiInfo
                 {
-                    Title = "DemoApi CRUD 框架",
+                    Title = "DemoApi 认证模块",
                     Version = "v1",
-                    Description = "通用 CRUD 后端接口示例"
+                    Description = "注册、登录、刷新令牌、修改密码、退出登录与当前用户信息"
+                });
+
+                options.SwaggerDoc("users", new OpenApiInfo
+                {
+                    Title = "DemoApi 用户模块",
+                    Version = "v1",
+                    Description = "用户管理 CRUD、角色设置与密码重置"
                 });
 
                 // 加载项目的 XML 注释文件
@@ -42,9 +56,13 @@ namespace DemoApi
                 });
             });
 
-            // 数据库连接
-            var connectionString = builder.Configuration.GetConnectionString("MySQLConnection1")
-                ?? throw new InvalidOperationException("未配置数据库连接字符串 MySQLConnection1");
+            // 数据库连接：开发环境从 user-secrets 读取，生产用环境变量 ConnectionStrings__MySQLConnection1
+            var connectionString = builder.Configuration.GetConnectionString("MySQLConnection1");
+
+            if (string.IsNullOrWhiteSpace(connectionString))
+            {
+                throw new InvalidOperationException("未配置数据库连接字符串 MySQLConnection1（开发环境用 user-secrets，生产用环境变量）");
+            }
 
             builder.Services.AddDbContext<AppDbContext>(options =>
                 options.UseMySql(
@@ -56,9 +74,11 @@ namespace DemoApi
             builder.Services.AddFilters();
             builder.Services.AddControllersWithFilters();
             builder.Services.AddCorsPolicies(builder.Configuration);
+            builder.Services.AddAuthRateLimiter(builder.Configuration);
             builder.Services.AddJwtAuthentication(builder.Configuration);
             builder.Services.AddDefaultAuthorization();
-            builder.Services.AddHealthChecks();
+            // 健康检查包含数据库连通性探测
+            builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>();
 
             var app = builder.Build();
 
@@ -67,7 +87,8 @@ namespace DemoApi
                 app.UseSwagger();
                 app.UseSwaggerUI(options =>
                 {
-                    options.SwaggerEndpoint("/swagger/v1/swagger.json", "DemoApi v1");
+                    options.SwaggerEndpoint("/swagger/auth/swagger.json", "认证模块");
+                    options.SwaggerEndpoint("/swagger/users/swagger.json", "用户模块");
                 });
             }
 
@@ -90,7 +111,10 @@ namespace DemoApi
             await app.SeedAdminAsync();
 
             app.UseHttpsRedirection();
+            // 每个请求一条结构化日志（方法/路径/状态码/耗时/RequestId）
+            app.UseSerilogRequestLogging();
             app.UseCors(ServiceExtensions.DefaultCorsPolicy);
+            app.UseRateLimiter();
             app.UseAuthentication();
             app.UseAuthorization();
             app.MapControllers();

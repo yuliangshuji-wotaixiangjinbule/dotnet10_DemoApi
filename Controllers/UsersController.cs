@@ -12,6 +12,7 @@ namespace DemoApi.Controllers
     /// 用户管理属于管理操作，整个控制器仅限管理员访问
     /// </summary>
     [Authorize(Roles = Roles.Admin)]
+    [ApiExplorerSettings(GroupName = "users")]
     public class UsersController : BaseController<IUserService, UserVO, UserCreateDto, UserUpdateDto, UserQueryDto>
     {
         public UsersController(IUserService service) : base(service)

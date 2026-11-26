@@ -26,7 +26,7 @@ namespace DemoApi.Services.Impl
 
         public TimeSpan RefreshTokenLifetime => TimeSpan.FromDays(Math.Max(1, _options.RefreshTokenDays));
 
-        public AccessTokenResult CreateAccessToken(User user)
+        public AccessTokenResult CreateAccessToken(User user, int sessionId)
         {
             var now = DateTime.UtcNow;
             var expiresAt = now.AddMinutes(Math.Max(1, _options.AccessTokenMinutes));
@@ -37,6 +37,7 @@ namespace DemoApi.Services.Impl
             {
                 new("sub", user.Id.ToString()),
                 new("jti", Guid.NewGuid().ToString()),
+                new("sid", sessionId.ToString()),
                 new("role", user.Role),
                 new("preferred_username", user.UserName ?? string.Empty),
                 new("name", user.Name ?? string.Empty),

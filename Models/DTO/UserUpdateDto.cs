@@ -1,11 +1,12 @@
 using System.ComponentModel.DataAnnotations;
+using DemoApi.Models.Common;
 
 namespace DemoApi.Models.DTO
 {
     /// <summary>
     /// 更新用户的请求参数（ID 由路由提供，不在请求体中传递）
     /// </summary>
-    public class UserUpdateDto
+    public class UserUpdateDto : IVersionedUpdateDto
     {
         /// <summary>
         /// 用户名（登录账号，唯一）
@@ -39,5 +40,10 @@ namespace DemoApi.Models.DTO
         /// </summary>
         [Range(0, 2, ErrorMessage = "性别取值必须为 0、1、2")]
         public int Gender { get; set; }
+
+        /// <summary>
+        /// 乐观并发版本号（取自查询结果的 version 字段，选填；不一致时返回 409）
+        /// </summary>
+        public uint? Version { get; set; }
     }
 }

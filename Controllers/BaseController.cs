@@ -94,5 +94,44 @@ namespace DemoApi.Controllers
             await Service.DeleteAsync(id, cancellationToken);
             return ApiResponse.Ok(message: "删除成功");
         }
+
+        /// <summary>
+        /// 批量新增（整批原子提交，任一条失败全部回滚）
+        /// </summary>
+        /// <param name="dtos">创建参数列表</param>
+        /// <param name="cancellationToken">请求取消令牌</param>
+        [HttpPost("batch")]
+        [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
+        public virtual async Task<ApiResponse<IReadOnlyList<TVo>>> CreateMany([FromBody] IReadOnlyList<TCreateDto> dtos, CancellationToken cancellationToken)
+        {
+            var items = await Service.CreateManyAsync(dtos, cancellationToken);
+            return ApiResponse.Ok(items, $"批量新增成功，共 {items.Count} 条");
+        }
+
+        /// <summary>
+        /// 批量软删除（不存在的 ID 自动跳过，返回实际删除条数）
+        /// </summary>
+        /// <param name="ids">要删除的数据 ID 列表</param>
+        /// <param name="cancellationToken">请求取消令牌</param>
+        [HttpDelete("batch")]
+        [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
+        public virtual async Task<ApiResponse<int>> DeleteMany([FromBody] IReadOnlyList<int> ids, CancellationToken cancellationToken)
+        {
+            var count = await Service.DeleteManyAsync(ids, cancellationToken);
+            return ApiResponse.Ok(count, $"批量删除成功，共 {count} 条");
+        }
+
+        /// <summary>
+        /// 恢复已软删除的数据
+        /// </summary>
+        /// <param name="id">要恢复的数据 ID</param>
+        /// <param name="cancellationToken">请求取消令牌</param>
+        [HttpPost("{id:int}/restore")]
+        [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
+        public virtual async Task<ApiResponse> Restore(int id, CancellationToken cancellationToken)
+        {
+            await Service.RestoreAsync(id, cancellationToken);
+            return ApiResponse.Ok("恢复成功");
+        }
     }
 }

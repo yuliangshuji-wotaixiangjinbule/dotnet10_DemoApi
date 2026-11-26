@@ -2,6 +2,8 @@ using DemoApi.Models.Common;
 using DemoApi.Models.Common.Exceptions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.EntityFrameworkCore;
+using MySqlConnector;
 
 namespace DemoApi.Filters
 {
@@ -31,6 +33,20 @@ namespace DemoApi.Filters
                 case BusinessException businessException:
                     statusCode = ToHttpStatus(businessException.Code);
                     response = ApiResponse.Error(businessException.Message, businessException.ErrorData, businessException.Code);
+                    break;
+
+                // 乐观并发冲突：数据在读取后已被他人修改
+                case DbUpdateConcurrencyException concurrencyException:
+                    _logger.LogWarning(concurrencyException, "并发更新冲突: {Message}", concurrencyException.Message);
+                    statusCode = StatusCodes.Status409Conflict;
+                    response = ApiResponse.Error("数据已被其他用户修改，请刷新后重试", ResultCode.Conflict);
+                    break;
+
+                // 唯一索引冲突（MySQL 1062）：先查后插的竞态由数据库唯一索引兜底
+                case DbUpdateException dbUpdateException when dbUpdateException.InnerException is MySqlException { Number: 1062 }:
+                    _logger.LogWarning(dbUpdateException, "唯一索引冲突: {Message}", dbUpdateException.Message);
+                    statusCode = StatusCodes.Status409Conflict;
+                    response = ApiResponse.Error("数据冲突：唯一字段已被占用，请检查后重试", ResultCode.Conflict);
                     break;
 
                 default:

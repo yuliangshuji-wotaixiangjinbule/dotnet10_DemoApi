@@ -23,8 +23,14 @@ namespace DemoApi.Models.Common
         /// <summary>请求方法不允许</summary>
         MethodNotAllowed = 405,
 
+        /// <summary>数据冲突（并发修改、唯一字段重复）</summary>
+        Conflict = 409,
+
         /// <summary>业务逻辑错误（如重复提交、库存不足等）</summary>
         BusinessError = 422,
+
+        /// <summary>请求过于频繁</summary>
+        TooManyRequests = 429,
 
         /// <summary>服务器内部错误</summary>
         InternalServerError = 500,

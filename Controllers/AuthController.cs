@@ -1,9 +1,11 @@
+using DemoApi.Extensions;
 using DemoApi.Models.Common;
 using DemoApi.Models.DTO;
 using DemoApi.Models.VO;
 using DemoApi.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using static DemoApi.Models.Common.Exceptions.BusinessException;
 
 namespace DemoApi.Controllers
@@ -14,6 +16,7 @@ namespace DemoApi.Controllers
     /// </summary>
     [ApiController]
     [Route("api/[controller]")]
+    [ApiExplorerSettings(GroupName = "auth")]
     public class AuthController : ControllerBase
     {
         private readonly IAuthService _authService;
@@ -40,6 +43,7 @@ namespace DemoApi.Controllers
         /// <param name="dto">注册参数</param>
         /// <param name="cancellationToken">请求取消令牌</param>
         [AllowAnonymous]
+        [EnableRateLimiting(ServiceExtensions.AuthRateLimitPolicy)]
         [HttpPost("register")]
         public async Task<ApiResponse<TokenVO>> Register([FromBody] UserCreateDto dto, CancellationToken cancellationToken)
         {
@@ -57,6 +61,7 @@ namespace DemoApi.Controllers
         /// <param name="dto">用户名与密码</param>
         /// <param name="cancellationToken">请求取消令牌</param>
         [AllowAnonymous]
+        [EnableRateLimiting(ServiceExtensions.AuthRateLimitPolicy)]
         [HttpPost("login")]
         public async Task<ApiResponse<TokenVO>> Login([FromBody] LoginDto dto, CancellationToken cancellationToken)
         {
@@ -69,6 +74,7 @@ namespace DemoApi.Controllers
         /// <param name="dto">刷新令牌</param>
         /// <param name="cancellationToken">请求取消令牌</param>
         [AllowAnonymous]
+        [EnableRateLimiting(ServiceExtensions.AuthRateLimitPolicy)]
         [HttpPost("refresh")]
         public async Task<ApiResponse<TokenVO>> Refresh([FromBody] RefreshTokenDto dto, CancellationToken cancellationToken)
         {
@@ -89,7 +95,7 @@ namespace DemoApi.Controllers
         }
 
         /// <summary>
-        /// 退出登录，使服务端保存的刷新令牌失效
+        /// 退出登录，吊销当前会话的刷新令牌（其他设备不受影响）
         /// </summary>
         /// <param name="cancellationToken">请求取消令牌</param>
         [Authorize]
@@ -97,7 +103,7 @@ namespace DemoApi.Controllers
         public async Task<ApiResponse> Logout(CancellationToken cancellationToken)
         {
             var userId = _currentUser.UserId ?? throw new UnauthorizedException();
-            await _authService.LogoutAsync(userId, cancellationToken);
+            await _authService.LogoutAsync(userId, _currentUser.SessionId, cancellationToken);
             return ApiResponse.Ok("退出登录成功");
         }
 

@@ -65,15 +65,6 @@ namespace DemoApi.Migrations
                         .HasColumnType("varchar(200)")
                         .HasColumnName("Password_Hash");
 
-                    b.Property<DateTime?>("RefreshTokenExpiresAt")
-                        .HasColumnType("datetime(6)")
-                        .HasColumnName("Refresh_Token_Expires_At");
-
-                    b.Property<string>("RefreshTokenHash")
-                        .HasMaxLength(64)
-                        .HasColumnType("varchar(64)")
-                        .HasColumnName("Refresh_Token_Hash");
-
                     b.Property<string>("Role")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -95,6 +86,11 @@ namespace DemoApi.Migrations
                         .HasColumnType("varchar(50)")
                         .HasColumnName("User_Name");
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int unsigned")
+                        .HasColumnName("Version");
+
                     b.HasKey("Id");
 
                     b.HasIndex("UserName")
@@ -102,6 +98,62 @@ namespace DemoApi.Migrations
                         .HasDatabaseName("IX_User_User_Name");
 
                     b.ToTable("User", (string)null);
+                });
+
+            modelBuilder.Entity("DemoApi.Models.Entity.UserRefreshToken", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("Created_At");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("Expires_At");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("Revoked_At");
+
+                    b.Property<string>("RevokedReason")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("Revoked_Reason");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("Token_Hash");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("User_Id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("IX_User_Refresh_Token_Token_Hash");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("IX_User_Refresh_Token_User_Id");
+
+                    b.ToTable("User_Refresh_Token", (string)null);
+                });
+
+            modelBuilder.Entity("DemoApi.Models.Entity.UserRefreshToken", b =>
+                {
+                    b.HasOne("DemoApi.Models.Entity.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }

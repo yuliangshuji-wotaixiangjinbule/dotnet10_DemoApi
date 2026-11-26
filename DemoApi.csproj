@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -6,7 +6,16 @@
     <ImplicitUsings>enable</ImplicitUsings>
 	<GenerateDocumentationFile>true</GenerateDocumentationFile>
 	<NoWarn>$(NoWarn);1591</NoWarn>
+    <UserSecretsId>0918f5fb-dae8-4bd2-b4a0-91a40921950c</UserSecretsId>
   </PropertyGroup>
+
+  <!-- 嵌套的测试项目独立编译，排除出主项目的默认通配 -->
+  <ItemGroup>
+    <Compile Remove="DemoApi.Tests\**" />
+    <Content Remove="DemoApi.Tests\**" />
+    <EmbeddedResource Remove="DemoApi.Tests\**" />
+    <None Remove="DemoApi.Tests\**" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Mapster" Version="10.0.14" />
@@ -15,7 +24,9 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="9.0.0" />
     <PackageReference Include="Pomelo.EntityFrameworkCore.MySql" Version="9.0.0" />
+    <PackageReference Include="Serilog.AspNetCore" Version="9.0.0" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.2.3" />
   </ItemGroup>
 

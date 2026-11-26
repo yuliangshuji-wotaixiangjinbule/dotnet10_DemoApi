@@ -28,6 +28,15 @@ namespace DemoApi.Services.Impl
             }
         }
 
+        public int? SessionId
+        {
+            get
+            {
+                var value = Principal?.FindFirst("sid")?.Value;
+                return int.TryParse(value, out var sessionId) ? sessionId : null;
+            }
+        }
+
         public string? Email => Principal?.FindFirst("email")?.Value;
 
         public string? UserName => Principal?.FindFirst("preferred_username")?.Value;
