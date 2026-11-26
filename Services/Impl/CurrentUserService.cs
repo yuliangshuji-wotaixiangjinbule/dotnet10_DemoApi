@@ -42,5 +42,9 @@ namespace DemoApi.Services.Impl
         public string? UserName => Principal?.FindFirst("preferred_username")?.Value;
 
         public string? Name => Principal?.FindFirst("name")?.Value ?? Principal?.Identity?.Name;
+
+        public string? TraceId => _httpContextAccessor.HttpContext?.TraceIdentifier;
+
+        public string? RemoteIp => _httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
     }
 }

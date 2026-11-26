@@ -35,5 +35,15 @@ namespace DemoApi.Services
         /// 当前登录用户姓名，未登录时为 null
         /// </summary>
         string? Name { get; }
+
+        /// <summary>
+        /// 当前请求追踪 ID，无请求上下文时为 null
+        /// </summary>
+        string? TraceId { get; }
+
+        /// <summary>
+        /// 客户端来源 IP，无请求上下文时为 null
+        /// </summary>
+        string? RemoteIp { get; }
     }
 }

@@ -1,4 +1,6 @@
 using System.Linq.Expressions;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using DemoApi.Models.Common;
 using DemoApi.Models.Entity;
 using DemoApi.Services;
@@ -23,6 +25,8 @@ namespace DemoApi
         public DbSet<User> User { get; set; } = null!;
 
         public DbSet<UserRefreshToken> UserRefreshToken { get; set; } = null!;
+
+        public DbSet<OperationLog> OperationLog { get; set; } = null!;
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -78,6 +82,26 @@ namespace DemoApi
                 entity.HasOne<User>().WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
             });
 
+            // 操作日志表：SaveChanges 自动写入，只增不改
+            modelBuilder.Entity<OperationLog>(entity =>
+            {
+                entity.ToTable("Operation_Log");
+                entity.HasKey(l => l.Id);
+                entity.Property(l => l.Id).ValueGeneratedOnAdd();
+                entity.Property(l => l.TraceId).HasColumnName("Trace_Id").HasMaxLength(64);
+                entity.Property(l => l.UserId).HasColumnName("User_Id");
+                entity.Property(l => l.UserName).HasColumnName("User_Name").HasMaxLength(50);
+                entity.Property(l => l.Action).HasColumnName("Action").HasMaxLength(16).IsRequired();
+                entity.Property(l => l.EntityType).HasColumnName("Entity_Type").HasMaxLength(100).IsRequired();
+                entity.Property(l => l.EntityId).HasColumnName("Entity_Id").HasMaxLength(50).IsRequired();
+                entity.Property(l => l.Changes).HasColumnName("Changes").HasColumnType("text");
+                entity.Property(l => l.Ip).HasColumnName("Ip").HasMaxLength(64);
+                entity.Property(l => l.CreatedAt).HasColumnName("Created_At");
+
+                entity.HasIndex(l => new { l.EntityType, l.EntityId }).HasDatabaseName("IX_Operation_Log_Entity");
+                entity.HasIndex(l => l.CreatedAt).HasDatabaseName("IX_Operation_Log_Created_At");
+            });
+
             // 所有继承 BaseEntity 的实体统一配置主键、软删除列与全局过滤
             foreach (var entityType in modelBuilder.Model.GetEntityTypes())
             {
@@ -95,6 +119,8 @@ namespace DemoApi
                 builder.Property(nameof(BaseEntity.UpdateTime))!.HasColumnName("Update_Time");
                 builder.Property(nameof(BaseEntity.CreateBy))!.HasColumnName("Create_By");
                 builder.Property(nameof(BaseEntity.UpdateBy))!.HasColumnName("Update_By");
+                builder.Property(nameof(BaseEntity.DeleteTime))!.HasColumnName("Delete_Time");
+                builder.Property(nameof(BaseEntity.DeleteBy))!.HasColumnName("Delete_By");
 
                 // 乐观并发令牌：UPDATE 的 WHERE 会带上读取时的版本号，不匹配则抛 DbUpdateConcurrencyException
                 builder.Property(nameof(BaseEntity.Version))!.HasColumnName("Version").IsConcurrencyToken();
@@ -106,18 +132,25 @@ namespace DemoApi
         }
 
         /// <summary>
-        /// 统一维护审计字段：新增写入创建/更新时间，修改只刷新更新时间
+        /// 统一维护审计字段与操作日志：
+        /// 保存前捕获变更明细，业务数据落库后写入日志（此时新增实体的自增主键已生成）
         /// </summary>
         public override int SaveChanges()
         {
             ApplyAuditInfo();
-            return base.SaveChanges();
+            var pendingLogs = CaptureOperationLogs();
+            var result = base.SaveChanges();
+            AppendOperationLogs(pendingLogs);
+            return result;
         }
 
-        public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
             ApplyAuditInfo();
-            return base.SaveChangesAsync(cancellationToken);
+            var pendingLogs = CaptureOperationLogs();
+            var result = await base.SaveChangesAsync(cancellationToken);
+            await AppendOperationLogsAsync(pendingLogs, cancellationToken);
+            return result;
         }
 
         private void ApplyAuditInfo()
@@ -141,6 +174,20 @@ namespace DemoApi
                         {
                             entry.Entity.UpdateBy = currentUserId;
                         }
+
+                        // 软删除：记录删除时间/操作人；恢复：清空
+                        var wasDeleted = (bool)entry.Property(nameof(BaseEntity.IsDeleted)).OriginalValue!;
+                        if (entry.Entity.IsDeleted && !wasDeleted)
+                        {
+                            entry.Entity.DeleteTime = now;
+                            entry.Entity.DeleteBy = currentUserId;
+                        }
+                        else if (!entry.Entity.IsDeleted && wasDeleted)
+                        {
+                            entry.Entity.DeleteTime = null;
+                            entry.Entity.DeleteBy = null;
+                        }
+
                         // 版本号自增：EF 用原始值做 WHERE 条件、用新值更新，实现乐观并发
                         entry.Entity.Version++;
                         break;
@@ -156,6 +203,145 @@ namespace DemoApi
             var parameter = Expression.Parameter(entityClrType, "e");
             var body = Expression.Not(Expression.Property(parameter, nameof(BaseEntity.IsDeleted)));
             return Expression.Lambda(body, parameter);
+        }
+
+        // ========== 操作日志自动捕获 ==========
+
+        /// <summary>
+        /// 敏感字段：日志中只记录占位符，不落真实值
+        /// </summary>
+        private static readonly HashSet<string> SensitiveProperties = new() { nameof(Models.Entity.User.PasswordHash) };
+
+        /// <summary>
+        /// 审计噪音字段：由框架统一维护，不进入变更明细
+        /// </summary>
+        private static readonly HashSet<string> ExcludedProperties = new()
+        {
+            nameof(BaseEntity.Id), nameof(BaseEntity.IsDeleted),
+            nameof(BaseEntity.CreateTime), nameof(BaseEntity.UpdateTime),
+            nameof(BaseEntity.CreateBy), nameof(BaseEntity.UpdateBy),
+            nameof(BaseEntity.DeleteTime), nameof(BaseEntity.DeleteBy),
+            nameof(BaseEntity.Version)
+        };
+
+        private sealed record PendingOperationLog(BaseEntity Entity, string Action, Dictionary<string, object?> Changes);
+
+        /// <summary>
+        /// 变更明细序列化：保留中文等字符可读性（仅入库字符串，API 输出时由外层序列化器再次转义，无注入风险）
+        /// </summary>
+        private static readonly JsonSerializerOptions ChangesJsonOptions = new()
+        {
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        };
+
+        /// <summary>
+        /// 保存前捕获变更明细（保存后 EF 会重置原始值，必须先取）
+        /// </summary>
+        private List<PendingOperationLog> CaptureOperationLogs()
+        {
+            var logs = new List<PendingOperationLog>();
+
+            foreach (var entry in ChangeTracker.Entries<BaseEntity>())
+            {
+                if (entry.State is not (EntityState.Added or EntityState.Modified))
+                {
+                    continue;
+                }
+
+                var changes = new Dictionary<string, object?>();
+                string action;
+
+                if (entry.State == EntityState.Added)
+                {
+                    action = Models.Entity.OperationLog.ActionCreate;
+                    foreach (var property in entry.Properties)
+                    {
+                        var name = property.Metadata.Name;
+                        if (ExcludedProperties.Contains(name))
+                        {
+                            continue;
+                        }
+                        changes[name] = new { @new = MaskValue(name, property.CurrentValue) };
+                    }
+                }
+                else
+                {
+                    var wasDeleted = (bool)entry.Property(nameof(BaseEntity.IsDeleted)).OriginalValue!;
+                    action = entry.Entity.IsDeleted && !wasDeleted ? Models.Entity.OperationLog.ActionDelete
+                        : !entry.Entity.IsDeleted && wasDeleted ? Models.Entity.OperationLog.ActionRestore
+                        : Models.Entity.OperationLog.ActionUpdate;
+
+                    foreach (var property in entry.Properties.Where(p => p.IsModified))
+                    {
+                        var name = property.Metadata.Name;
+                        if (ExcludedProperties.Contains(name))
+                        {
+                            continue;
+                        }
+                        changes[name] = new
+                        {
+                            old = MaskValue(name, property.OriginalValue),
+                            @new = MaskValue(name, property.CurrentValue)
+                        };
+                    }
+
+                    // 普通更新但业务字段无变化（仅审计字段刷新）时不记录
+                    if (action == Models.Entity.OperationLog.ActionUpdate && changes.Count == 0)
+                    {
+                        continue;
+                    }
+                }
+
+                logs.Add(new PendingOperationLog(entry.Entity, action, changes));
+            }
+
+            return logs;
+        }
+
+        private static object? MaskValue(string propertyName, object? value)
+            => SensitiveProperties.Contains(propertyName) && value is not null ? "[REDACTED]" : value;
+
+        private void AppendOperationLogs(List<PendingOperationLog> pendingLogs)
+        {
+            if (pendingLogs.Count == 0)
+            {
+                return;
+            }
+
+            AddOperationLogEntries(pendingLogs);
+            base.SaveChanges();
+        }
+
+        private async Task AppendOperationLogsAsync(List<PendingOperationLog> pendingLogs, CancellationToken cancellationToken)
+        {
+            if (pendingLogs.Count == 0)
+            {
+                return;
+            }
+
+            AddOperationLogEntries(pendingLogs);
+            await base.SaveChangesAsync(cancellationToken);
+        }
+
+        private void AddOperationLogEntries(List<PendingOperationLog> pendingLogs)
+        {
+            var now = DateTime.UtcNow;
+
+            foreach (var log in pendingLogs)
+            {
+                OperationLog.Add(new OperationLog
+                {
+                    TraceId = _currentUserService?.TraceId,
+                    UserId = _currentUserService?.UserId,
+                    UserName = _currentUserService?.UserName,
+                    Action = log.Action,
+                    EntityType = log.Entity.GetType().Name,
+                    EntityId = log.Entity.Id.ToString(),
+                    Changes = log.Changes.Count > 0 ? JsonSerializer.Serialize(log.Changes, ChangesJsonOptions) : null,
+                    Ip = _currentUserService?.RemoteIp,
+                    CreatedAt = now
+                });
+            }
         }
     }
 }

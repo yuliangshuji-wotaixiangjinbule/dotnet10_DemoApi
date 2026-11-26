@@ -284,4 +284,62 @@ public class ApiTests : IClassFixture<ApiFactory>
         var refreshB = await client.PostAsJsonAsync("/api/auth/refresh", new RefreshTokenDto { RefreshToken = deviceB.RefreshToken });
         Assert.Equal(HttpStatusCode.OK, refreshB.StatusCode);
     }
+
+    // ----------  操作日志 ----------
+
+    [Fact]
+    public async Task OperationLog_Records_Update_With_Old_And_New_Values()
+    {
+        var client = CreateClient(await AdminTokenAsync());
+        var userName = UniqueUserName();
+        var created = (await ReadAsync<UserVO>(await client.PostAsJsonAsync("/api/users", NewUserDto(userName)))).Data!;
+
+        var update = new UserUpdateDto { UserName = userName, Name = "日志改名", Version = created.Version };
+        await client.PutAsJsonAsync($"/api/users/{created.Id}", update);
+
+        var logsResponse = await client.GetAsync($"/api/operationlogs?entityType=User&entityId={created.Id}&pageSize=50");
+        Assert.Equal(HttpStatusCode.OK, logsResponse.StatusCode);
+        var logs = (await ReadAsync<PagedResult<OperationLogVO>>(logsResponse)).Data!;
+
+        // 新增与更新各有一条日志
+        Assert.Contains(logs.Items, l => l.Action == "Create");
+        var updateLog = Assert.Single(logs.Items, l => l.Action == "Update");
+
+        // 更新日志包含字段级前后值
+        Assert.NotNull(updateLog.Changes);
+        Assert.Contains("\"Name\"", updateLog.Changes);
+        Assert.Contains("日志改名", updateLog.Changes);
+        Assert.Contains("old", updateLog.Changes);
+        Assert.Contains("new", updateLog.Changes);
+
+        // 操作人是管理员
+        Assert.Equal(ApiFactory.AdminUserName, updateLog.UserName);
+    }
+
+    [Fact]
+    public async Task OperationLog_Delete_Restore_Actions_And_Password_Masked()
+    {
+        var client = CreateClient(await AdminTokenAsync());
+        var userName = UniqueUserName();
+        var created = (await ReadAsync<UserVO>(await client.PostAsJsonAsync("/api/users", NewUserDto(userName)))).Data!;
+
+        await client.DeleteAsync($"/api/users/{created.Id}");
+        await client.PostAsync($"/api/users/{created.Id}/restore", null);
+
+        var logs = (await ReadAsync<PagedResult<OperationLogVO>>(
+            await client.GetAsync($"/api/operationlogs?entityType=User&entityId={created.Id}&pageSize=50"))).Data!;
+
+        Assert.Contains(logs.Items, l => l.Action == "Delete");
+        Assert.Contains(logs.Items, l => l.Action == "Restore");
+
+        // 新增日志中的密码哈希已脱敏，不落真实值
+        var createLog = Assert.Single(logs.Items, l => l.Action == "Create");
+        Assert.Contains("[REDACTED]", createLog.Changes);
+        Assert.DoesNotContain("PasswordHash\":\"AQ", createLog.Changes);
+
+        // 普通用户无权查看操作日志
+        var normalToken = await RegisterAsync(UniqueUserName());
+        var forbidden = await CreateClient(normalToken.AccessToken).GetAsync("/api/operationlogs");
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+    }
 }

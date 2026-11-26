@@ -36,6 +36,13 @@ namespace DemoApi
                     Description = "用户管理 CRUD、角色设置与密码重置"
                 });
 
+                options.SwaggerDoc("logs", new OpenApiInfo
+                {
+                    Title = "DemoApi 日志模块",
+                    Version = "v1",
+                    Description = "操作日志查询：谁在什么时候对哪条数据做了什么（含变更前后值）"
+                });
+
                 // 加载项目的 XML 注释文件
                 var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
                 var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
@@ -89,6 +96,7 @@ namespace DemoApi
                 {
                     options.SwaggerEndpoint("/swagger/auth/swagger.json", "认证模块");
                     options.SwaggerEndpoint("/swagger/users/swagger.json", "用户模块");
+                    options.SwaggerEndpoint("/swagger/logs/swagger.json", "日志模块");
                     // 授权信息存入浏览器本地存储：刷新页面、切换模块文档都不丢失，无需反复粘贴令牌
                     options.EnablePersistAuthorization();
                 });
