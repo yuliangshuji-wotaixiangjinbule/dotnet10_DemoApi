@@ -89,7 +89,7 @@ namespace DemoApi
 
             var app = builder.Build();
 
-            if (app.Environment.IsDevelopment())
+            if (app.Configuration.GetValue("Swagger:Enabled", app.Environment.IsDevelopment()))
             {
                 app.UseSwagger();
                 app.UseSwaggerUI(options =>
